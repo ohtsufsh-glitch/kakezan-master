@@ -1232,7 +1232,7 @@
 <script>
 "use strict";
 // かけざんマスター：画面に表示するアプリ版はこの定数で管理。
-const APP_VERSION = "v1.0.0";
+const APP_VERSION = "v1.0.1";
 // v0.1.0の履歴・コイン・バックアップの参照用。出題対象にはしない。
 const LEGACY_ERAS = [
   ["E01", "旧石器・縄文・弥生"],
@@ -4698,6 +4698,8 @@ async function restoreStudy(mode,genre,ctx=viewContext()) {
   if(set.phase==="complete") {
     quizReady=false;currentQuestion=null;currentProgress=null;
     const test=isMultiplicationTest(set);
+    // 前問の通常通知だけを除く。保存・読み込み・競合などの警告は残す。
+    if(test&&$("notice").textContent==="回答を保存しました。")notice("");
     const count=set.results.length,correct=set.results.filter(r=>r.correct).length;
     const perfect=test&&correct===20;
     $("study-finished").classList.toggle("test-result",test);
@@ -5026,7 +5028,9 @@ async function grade() {
       await refreshCoinDisplay();
       if(viewCurrent(ctx)&&saved&&sameRecord(currentSession,saved.session)) {
         if(saved.award)showResult(saved.award,lastCoinAward,currentSession.phase==="complete"?$("study-last-result"):$("result"));
-        notice("回答を保存しました。");
+        // 結果への復帰後に通常通知を再び書き込まない。
+        if(!(currentSession.mode&&isMultiplicationTest(currentSession)&&currentSession.phase==="complete"))
+          notice("回答を保存しました。");
       }
     }catch(error){if(viewCurrent(ctx))err(error);}
   }

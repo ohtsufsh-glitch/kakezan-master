@@ -69,6 +69,113 @@ class MultiplicationExamTest(unittest.TestCase):
         else:
             self.assertEqual(reward.locator('img').count(),0)
 
+    def finish_with_notice(self, correct=20):
+        self.page.evaluate('startStudy("mix",null,true)')
+        self.page.wait_for_function('quizReady && phase==="question"')
+        for i in range(20):
+            self.grade(i<correct)
+            self.assertEqual(self.page.locator('#notice').inner_text(),'回答を保存しました。')
+            self.page.evaluate('nextStudy()')
+
+    def test_completed_exam_clears_only_saved_notice_and_reopens_read_only(self):
+        for correct in [20,17]:
+            with self.subTest(correct=correct):
+                self.finish_with_notice(correct)
+                self.assert_exam_score(correct)
+                self.assert_mistakes(self.page.evaluate('currentSession.results'))
+                self.assertEqual(self.page.locator('#notice').inner_text(),'')
+                before=self.page.evaluate('snapshotAllStores()')
+                self.assertEqual(len(before),17)
+                # A stale success on re-entry must also disappear.
+                self.page.evaluate('notice("回答を保存しました。");restoreStudy("mix",null)')
+                self.assertEqual(self.page.locator('#notice').inner_text(),'')
+                for warning in ['別タブでセットが変わりました。','DBの更新を待っています。',
+                                'セッションに不整合があります。']:
+                    self.page.evaluate('text=>notice(text)',warning)
+                    self.page.evaluate('restoreStudy("mix",null)')
+                    self.assertEqual(self.page.locator('#notice').inner_text(),warning)
+                    self.assertTrue(self.page.locator('#notice').is_visible())
+                    self.assertEqual(self.page.locator('#notice').get_attribute('role'),'alert')
+                self.page.locator('#study-home').click()
+                self.page.locator('#genre-dashboard').click()
+                self.assert_exam_score(correct)
+                self.page.reload();self.ready();self.assert_exam_score(correct)
+                self.assertNotIn('回答を保存しました。',self.page.locator('body').aria_snapshot())
+                self.assertEqual(self.page.evaluate('snapshotAllStores()'),before)
+                self.page.locator('#study-again').click()
+                self.page.wait_for_function('quizReady && phase==="question"')
+                self.page.evaluate('navigateHome()')
+
+    def test_result_transition_while_grade_waits_for_coin_refresh(self):
+        for correct in [20,17]:
+            with self.subTest(correct=correct):
+                self.start()
+                for i in range(19):self.grade(i<correct);self.page.evaluate('nextStudy()')
+                # Pause the post-save refresh, then perform the user's result operation.
+                self.page.evaluate('''()=>{
+                  window.realRefresh=refreshCoinDisplay;
+                  window.refreshCalls=0;
+                  refreshCoinDisplay=async()=>{
+                    if(++refreshCalls===2)await new Promise(ok=>window.releaseRefresh=ok);
+                    return realRefresh();
+                  };
+                  numericInput=String(currentQuestion.answer);updateChoices();
+                  window.finalGrade=grade();
+                }''')
+                self.page.wait_for_function('!!window.releaseRefresh')
+                self.page.evaluate('nextStudy()')
+                self.page.evaluate('''()=>{
+                  window.lateNotices=[];window.realNotice=notice;
+                  notice=text=>{lateNotices.push(text);realNotice(text);};
+                  releaseRefresh();
+                  return finalGrade;
+                }''')
+                self.assertEqual(self.page.locator('#notice').inner_text(),'')
+                self.assertNotIn('回答を保存しました。',self.page.evaluate('lateNotices'))
+                self.page.evaluate('notice=realNotice;refreshCoinDisplay=realRefresh;delete window.releaseRefresh')
+                self.assert_exam_score(20 if correct==20 else 18)
+                self.page.evaluate('startStudy("mix",null,true);')
+                self.page.evaluate('navigateHome()')
+
+    def test_table_learning_keeps_save_notice(self):
+        self.page.evaluate('startEra("T03")')
+        self.page.wait_for_function('quizReady && phase==="question"')
+        self.grade()
+        self.assertEqual(self.page.locator('#notice').inner_text(),'回答を保存しました。')
+
+    def test_save_and_load_failures_remain_alerts(self):
+        self.start()
+        before=self.page.evaluate('snapshotAllStores()')
+        self.page.evaluate('''async()=>{
+          const original=saveAnswer;
+          saveAnswer=async()=>{throw new Error('synthetic save failure');};
+          try {numericInput=String(currentQuestion.answer);updateChoices();await grade();}
+          finally {saveAnswer=original;}
+        }''')
+        warning=self.page.locator('#notice').inner_text()
+        self.assertIn('保存・読み込みに失敗しました。',warning)
+        self.assertEqual(self.page.evaluate('snapshotAllStores()'),before)
+        self.page.evaluate('navigateHome()')
+        self.start()
+        for _ in range(19):self.grade();self.page.evaluate('nextStudy()')
+        # Fail the real post-save answer read, then display the persisted result.
+        self.page.evaluate('''async()=>{
+          const original=readAll;
+          readAll=async name=>{
+            if(name==='answers')throw new Error('synthetic load failure');
+            return original(name);
+          };
+          try {numericInput=String(currentQuestion.answer);updateChoices();await grade();}
+          finally {readAll=original;}
+          await restoreStudy('mix',null);await nextStudy();
+        }''')
+        before=self.page.evaluate('snapshotAllStores()')
+        self.page.evaluate('restoreStudy("mix",null)')
+        self.assertEqual(self.page.locator('#notice').inner_text(),warning)
+        self.assertTrue(self.page.locator('#notice').is_visible())
+        self.assertEqual(self.page.locator('#notice').get_attribute('role'),'alert')
+        self.assertEqual(self.page.evaluate('snapshotAllStores()'),before)
+
     def test_uniform_draw_ignores_history_and_weak_stays_weighted_ten(self):
         result=self.page.evaluate('''()=>{
           const saved=Math.random,ids=QUESTIONS.map(q=>q.id),first=[],draws=[];
@@ -174,6 +281,7 @@ class MultiplicationExamTest(unittest.TestCase):
         for _ in range(entries):
             self.grade()
             self.page.evaluate('nextStudy()')
+        self.assertEqual(self.page.locator('#notice').inner_text(),'回答を保存しました。')
         self.assertEqual(self.page.locator('#study-result-title').inner_text(),'苦手克服 セット結果')
         self.assertIn('回答数 10問 ｜ 正解数 10問',self.page.locator('#study-result-summary').inner_text())
         self.assertTrue(self.page.locator('#study-last-result').is_visible())
@@ -266,6 +374,7 @@ class MultiplicationExamTest(unittest.TestCase):
         for i in range(10):
             if i:self.grade()
             self.page.evaluate('nextStudy()')
+        self.assertEqual(self.page.locator('#notice').inner_text(),'回答を保存しました。')
         self.assertIn('以前の10問セット',self.page.locator('#study-result-title').inner_text())
         self.assertTrue(self.page.locator('#study-result-score').is_hidden())
         self.assertTrue(self.page.locator('#study-result-reward').is_hidden())
