@@ -452,12 +452,20 @@ class RunnerDensityFormalInputTest(unittest.TestCase):
             self.page.set_viewport_size(dict(width=width,height=height))
             self.page.evaluate("async()=>{await navigate('home','student');await installPhase();}")
             self.page.locator('#open-runner').click()
-            self.page.locator(f'#formal-stage-cards [data-choice="{id}"]').click()
             frame=self.page.frame_locator('iframe')
             frame.locator('#runner-toggle').filter(has_text='ゲーム開始').wait_for()
+            # Opening the lobby is asynchronous. Select only after the new bridge
+            # is mounted; otherwise stale lobby cards can accept and lose the click.
+            self.page.wait_for_function('!!formalRunner?.frame?.contentWindow?.refreshFormalRunner')
+            self.page.locator(f'#formal-stage-cards [data-choice="{id}"]').click()
+            self.assertEqual(self.page.evaluate('formalRunner.bridge.view.state.stageId'),id)
             frame.locator('body').evaluate('()=>runnerClock.step(0)')
             frame.locator('#runner-toggle').click()
             self.page.wait_for_function("formalRunner.session?.view.state.mode==='running'")
+            # Parent state becomes running before resume's async refresh has
+            # synchronized the iframe controls. Wait before sending touch input.
+            frame.locator('#runner-toggle').filter(has_text='一時停止').wait_for()
+            self.assertEqual(self.page.evaluate('formalRunner.session.view.savedPlay.stageId'),id)
             frame.locator('body').evaluate('()=>runnerClock.step(0)')
             for i,t in enumerate(inputs):
                 self.page.evaluate("""async t=>{
