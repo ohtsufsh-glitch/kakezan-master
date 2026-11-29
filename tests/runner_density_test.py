@@ -447,21 +447,35 @@ class RunnerDensityFormalInputTest(unittest.TestCase):
         import os
         self.context.add_init_script(canvas.MANUAL_FRAMES)
         for id,inputs in LATEST_INPUTS.items():
+            print("FORMAL_STAGE",id,flush=True)
             width,height=(390,844) if id in ('S01','S03','S05') else (1024,768)
             self.page.set_viewport_size(dict(width=width,height=height))
             self.page.evaluate("async()=>{await navigate('home','student');await installPhase();}")
             self.page.locator('#open-runner').click()
-            self.page.locator(f'#formal-stage-cards [data-choice="{id}"]').click()
             frame=self.page.frame_locator('iframe')
             frame.locator('#runner-toggle').filter(has_text='ゲーム開始').wait_for()
+            # Opening the lobby is asynchronous. Select only after the new bridge
+            # is mounted; otherwise stale lobby cards can accept and lose the click.
+            self.page.wait_for_function('!!formalRunner?.frame?.contentWindow?.refreshFormalRunner')
+            self.page.locator(f'#formal-stage-cards [data-choice="{id}"]').click()
+            self.assertEqual(self.page.evaluate('formalRunner.bridge.view.state.stageId'),id)
             frame.locator('body').evaluate('()=>runnerClock.step(0)')
             frame.locator('#runner-toggle').click()
             self.page.wait_for_function("formalRunner.session?.view.state.mode==='running'")
+            # Parent state becomes running before resume's async refresh has
+            # synchronized the iframe controls. Wait before sending touch input.
+            frame.locator('#runner-toggle').filter(has_text='一時停止').wait_for()
+            self.assertEqual(self.page.evaluate('formalRunner.session.view.savedPlay.stageId'),id)
             frame.locator('body').evaluate('()=>runnerClock.step(0)')
             for i,t in enumerate(inputs):
                 self.page.evaluate("""async t=>{
                   const c=formalRunner.session;
-                  while(c.view.state.elapsed<t-1e-9)await formalRunner.bridge.advance(Math.min(1/60,t-c.view.state.elapsed));
+                  while(c.view.state.elapsed<t-1e-9){
+                    const before=c.view.state;
+                    await formalRunner.bridge.advance(Math.min(1/60,t-before.elapsed));
+                    const after=c.view.state;
+                    if(after.elapsed<=before.elapsed)throw Error('Formal input route stopped '+JSON.stringify({t,before,after}));
+                  }
                 }""",t)
                 frame.locator('#runner-jump').dispatch_event('pointerdown',dict(pointerType='touch',isPrimary=True,button=0))
                 self.assertIsNone(self.page.evaluate('formalRunner.session.view.state.supportId'))

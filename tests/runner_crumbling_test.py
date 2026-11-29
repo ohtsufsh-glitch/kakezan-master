@@ -150,10 +150,16 @@ class RunnerCrumblingFormalUITest(unittest.TestCase):
             for width,height in [(390,844),(1024,768)]:
                 self.page.set_viewport_size(dict(width=width,height=height))
                 self.page.evaluate("async()=>{await navigate('home','student');await installPhase();}")
-                self.page.locator('#open-runner').click();self.page.locator(f'#formal-stage-cards [data-choice="{id}"]').click()
+                self.page.locator('#open-runner').click()
                 f=self.page.frame_locator('iframe');f.locator('#runner-toggle').filter(has_text='ゲーム開始').wait_for()
+                # The previous lobby's cards can exist before the new bridge mounts.
+                self.page.wait_for_function('!!formalRunner?.frame?.contentWindow?.refreshFormalRunner')
+                self.page.locator(f'#formal-stage-cards [data-choice="{id}"]').click()
+                self.assertEqual(self.page.evaluate('formalRunner.bridge.view.state.stageId'),id)
                 f.locator('body').evaluate('()=>runnerClock.step(0)');f.locator('#runner-toggle').click()
                 self.page.wait_for_function("formalRunner.session?.view.state.mode==='running'")
+                f.locator('#runner-toggle').filter(has_text='一時停止').wait_for()
+                self.assertEqual(self.page.evaluate('formalRunner.session.view.savedPlay.stageId'),id)
                 f.locator('body').evaluate('()=>runnerClock.step(0)')
                 cutoff=26.85 if id=='S05' else 29.7
                 for t in [t for t in INPUTS[id] if t<=cutoff]:
