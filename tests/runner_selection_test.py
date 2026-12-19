@@ -59,7 +59,7 @@ class RunnerSelectionTest(unittest.TestCase):
 
     def test_all_stages_unlock_and_records_refresh_without_charge(self):
         self.enter()
-        self.assertEqual(self.page.locator('#formal-stage-cards button:disabled').count(),5)
+        self.assertEqual(self.page.locator('#formal-stage-cards button:disabled').count(),7)
         self.assertIn('前のステージ',self.card('stage','S02').inner_text())
         self.assertFalse(self.page.evaluate("formalRunner.select('S06','shiba')"))
         self.page.evaluate("""async()=>{
@@ -70,7 +70,7 @@ class RunnerSelectionTest(unittest.TestCase):
             tx.objectStore('runnerPlays').put({id:'best',profile:'student',stageId:'S06',characterId:'goldfish',status:'finished',score:100,result:{reason:'gameover',at}});
           });await formalRunner.refresh();
         }""")
-        for i in range(1,7):
+        for i in range(1,9):
             card=self.card('stage',f'S0{i}');card.scroll_into_view_if_needed()
             box=card.bounding_box()
             cdp=self.page.context.new_cdp_session(self.page)

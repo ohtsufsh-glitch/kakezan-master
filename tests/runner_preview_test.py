@@ -54,7 +54,7 @@ class RunnerPreviewTest(unittest.TestCase):
         response = page.goto(self.url + suffix)
         self.assertEqual(response.status, 200)
         page.wait_for_function('window.runnerPreviewState && runnerImages.length > 0 && '
-                               'runnerImages.every(image=>image.complete)')
+                               'runnerImages.every(image=>image.complete)', polling=50)
         self.settle(page)
         return page, errors, requests
 
@@ -152,7 +152,7 @@ class RunnerPreviewTest(unittest.TestCase):
                 self.assertEqual(page.locator('#runner-result-title').inner_text(), 'ゲームオーバー')
                 self.assert_isolated(page, errors, requests)
 
-    def test_all_six_options_show_metadata_and_select_actual_courses(self):
+    def test_all_eight_options_show_metadata_and_select_actual_courses(self):
         page, errors, requests = self.preview_runner()
         self.assertTrue(page.locator('#runner-preview').is_visible())
         self.assertIn('試遊モード・無料・記録されません', page.locator('body').inner_text())
@@ -161,7 +161,7 @@ class RunnerPreviewTest(unittest.TestCase):
         self.assertFalse(select.is_disabled())
         self.assert_fresh(page, 'S01')
         options = select.locator('option')
-        self.assertEqual(options.count(), 6)
+        self.assertEqual(options.count(), 8)
         for difficulty, stage_id in enumerate(EXPECTED, 1):
             with self.subTest(stage=stage_id):
                 expected = EXPECTED[stage_id]
@@ -170,9 +170,11 @@ class RunnerPreviewTest(unittest.TestCase):
                 self.assertIn(EXPECTED_NAMES[stage_id], text)
                 self.assertRegex(text, rf'難易度\s*{difficulty}')
                 self.assertIn(f'{expected["length"] // 200}秒', text)
-                self.assertRegex(text, rf'トゲ岩\s*{len(expected["rocks"])}')
-                self.assertRegex(text, rf'足場\s*{len(expected["platforms"])}')
-                self.assertRegex(text, rf'壁\s*{len(DESIGN[stage_id]["walls"])}')
+                rocks, platforms, walls = {
+                    'S05': (4, 19, 1), 'S06': (5, 21, 1),
+                }.get(stage_id, (len(expected['rocks']), len(expected['platforms']),
+                                 len(DESIGN[stage_id]['walls'])))
+                self.assertRegex(text, rf'トゲ岩\s*{rocks}個・足場\s*{platforms}個・壁\s*{walls}個')
                 self.select_stage(page, stage_id)
                 self.assert_fresh(page, stage_id)
                 details = page.locator('#runner-stage-details').inner_text()
@@ -182,6 +184,85 @@ class RunnerPreviewTest(unittest.TestCase):
                     (await import('./stages.js')).STAGES.find(stage=>stage.stageId===id)
                 """, stage_id)
                 self.assertEqual(self.state(page)['course'], definition['course'])
+        for i, (stage_id, name, distance, rocks, walls) in enumerate((
+            ('S07', '天空の大冒険', 9000, 0, 0),
+            ('S08', '伝説のマスターコース', 10000, 3, 2),
+        ), 6):
+            label = options.nth(i).inner_text()
+            self.assertIn(f'{stage_id} {name}', label)
+            self.assertRegex(label, rf'難易度\s*{i + 1}')
+            self.assertIn(f'{distance // 200}秒', label)
+            self.assertRegex(label, rf'トゲ岩\s*{rocks}個・足場\s*18個・壁\s*{walls}個')
+            self.select_stage(page, stage_id)
+            state = self.state(page)
+            self.assertEqual((state['stageVersion'], state['goalDistance'], state['mode']),
+                             (1, distance, 'ready'))
+            self.assertTrue(state['lifts'] and state['fallingRocks'])
+        self.assert_isolated(page, errors, requests)
+
+    def test_s08_early_warning_touch_and_high_route(self):
+        page, errors, requests = self.preview_runner(width=390, height=844)
+        self.select_stage(page, 'S08')
+        for character in ('goldfish', 'shiba'):
+            page.locator(f'#runner-character-cards [data-choice="{character}"]').click()
+            self.settle(page)
+            self.assertEqual(self.state(page)['characterId'], character)
+
+        def touch(selector):
+            box = page.locator(selector).bounding_box()
+            self.assertGreaterEqual(box['width'], 44)
+            self.assertGreaterEqual(box['height'], 44)
+            page.touchscreen.tap(box['x'] + box['width']/2, box['y'] + box['height']/2)
+
+        page.locator('#runner-toggle').scroll_into_view_if_needed()
+        touch('#runner-toggle')
+        page.evaluate('runnerClock.step(0); runnerClock.advance(1000/12, 60)')
+        # 最初の警告の黄色の円を、実際に出力されたCanvasの画素で確認。
+        warning = """() => {
+          const canvas = document.querySelector('#runner-canvas');
+          const context = canvas.getContext('2d');
+          const {fallingRocks: [rock], distance} = runnerPreviewState;
+          const point = context.getTransform().transformPoint({
+            x: 186 + rock.x - distance + 15, y: 470 - rock.height
+          });
+          const pixel = context.getImageData(Math.round(point.x), Math.round(point.y), 1, 1).data;
+          const box = canvas.getBoundingClientRect();
+          const x = box.left + point.x * box.width / canvas.width;
+          const y = box.top + point.y * box.height / canvas.height;
+          return {rgb: [...pixel].slice(0, 3), visible: document.elementFromPoint(x, y) === canvas};
+        }"""
+        self.assertNotEqual(page.evaluate(warning)['rgb'], [255, 243, 189])
+        page.evaluate('runnerClock.advance(1000/24, 60)')
+        self.assertEqual(page.evaluate(warning), {'rgb': [255, 243, 189], 'visible': True})
+        page.evaluate('runnerClock.advance(1700 - 125, 60)')
+        self.assertEqual(page.evaluate(warning)['rgb'], [121, 111, 101])
+        now = 1700
+        lifts = set()
+        for target in (3050, 4250, 5450, 6550, 8080, 9450, 10750):
+            page.evaluate('ms => runnerClock.advance(ms, 60)', target - now)
+            # ゲーム内時刻を進めず、連続描画後のブラウザの描画を待つ。
+            page.evaluate('runnerClock.settle()')
+            before = self.state(page)
+            if any(lift['id'] == before['supportId'] for lift in before['lifts']):
+                lifts.add(before['supportId'])
+            touch('#runner-jump')
+            self.assertIsNone(self.state(page)['supportId'])
+            now = target
+        page.evaluate('runnerClock.advance(300, 60)')
+        self.assertTrue({1, 2, 5}.issubset(lifts), lifts)
+        state = self.state(page)
+        self.assertLess(state['feetY'], 180)
+        sprite = self.snapshot(page)['sprite']
+        self.assertGreaterEqual(sprite['y'], 0)
+        self.assertLess(sprite['y'] + sprite['height'], 540)
+        touch('#runner-toggle')
+        paused = self.state(page)
+        self.assertEqual(paused['mode'], 'paused')
+        page.evaluate('runnerClock.advance(1000, 60)')
+        self.assertEqual(self.state(page), paused)
+        touch('#runner-toggle')
+        page.evaluate('runnerClock.advance(150, 60)')
+        self.assertGreater(self.state(page)['distance'], paused['distance'])
         self.assert_isolated(page, errors, requests)
 
     def test_disabling_preview_entry_falls_back_to_legacy_course(self):

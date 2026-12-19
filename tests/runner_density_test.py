@@ -170,7 +170,7 @@ class RunnerDensityPhysicsTest(unittest.TestCase):
 
     def model(self):
         p,errors,requests=self.model_runner()
-        p.evaluate('()=>{window.runnerModel={...runnerModel,STAGES:runnerModel.STAGES.map(s=>runnerModel.getStage(s.stageId,["S02","S03","S04"].includes(s.stageId)?4:2))};window.trial=('+TRIAL+');}')
+        p.evaluate('()=>{window.runnerModel={...runnerModel,STAGES:runnerModel.STAGES.filter(s=>s.difficulty<=6).map(s=>runnerModel.getStage(s.stageId,["S02","S03","S04"].includes(s.stageId)?4:2))};window.trial=('+TRIAL+');}')
         self.addCleanup(lambda:self.assert_isolated(p,errors,requests))
         return p
 

@@ -24,10 +24,10 @@ class RunnerPhase2APhysicsTest(unittest.TestCase):
 
     def test_definitions_keep_all_previous_versions_and_only_replace_latest_s04(self):
         p = self.model()
-        self.assertEqual(p.evaluate("runnerModel.STAGES.filter(s=>s.stageId!=='S04')"),
+        self.assertEqual(p.evaluate("runnerModel.STAGES.filter(s=>s.difficulty<=6&&s.stageId!=='S04')"),
                          [s for s in BASE['stages'] if s['stageId'] != 'S04'])
         self.assertEqual(p.evaluate("runnerModel.getStage('S04',1)"), BASE['stages'][3])
-        self.assertEqual(p.evaluate("runnerModel.STAGES.map(s=>[s.stageId,s.stageVersion??1,s.goalDistance,s.course.filter(e=>e.type==='star').length])"),
+        self.assertEqual(p.evaluate("runnerModel.STAGES.filter(s=>s.difficulty<=6).map(s=>[s.stageId,s.stageVersion??1,s.goalDistance,s.course.filter(e=>e.type==='star').length])"),
                          [['S01',1,4000,10],['S02',2,5000,10],['S03',2,6000,10],
                           ['S04',2,7000,10],['S05',1,7200,10],['S06',1,8000,10]])
 

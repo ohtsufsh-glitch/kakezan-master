@@ -1,9 +1,8 @@
-import { describeCharacter, selectionItems, renderSelectionCards } from "./selection.js?v=0.2.0";
-import { STAGES, getStage } from "./stages.js?v=0.2.0";
-import { CHARACTERS, getCharacter } from "./characters.js?v=0.2.0";
+import { describeCharacter, selectionItems, renderSelectionCards } from "./selection.js?v=1.0.2";
+import { STAGES, getStage } from "./stages.js?v=1.0.2";
+import { CHARACTERS, getCharacter } from "./characters.js?v=1.0.2";
 
-// 正式な30コイン課金を導入する際は必ずfalseにするか、試遊入口を削除する。
-// この無料入口は権限検証の代わりにはならない。課金・保存処理とは接続しない。
+// 無料試遊は正式セッションから独立し、課金・保存処理に接続しない。
 const STAGE_PREVIEW_ENABLED = true;
 
 // すべての描画はこの論理座標で行い、CSS表示サイズ・実ピクセル数と分離する。
@@ -67,7 +66,7 @@ function loadCharacterImages(cache, id, redraw) {
 }
 const OBSTACLE_WIDTH = 80;
 // 元画像の下端2pxは透明。実体の底面Y=464を地面に合わせる。
-const OBSTACLE_IMAGE = Object.freeze({ src: "./assets/spike-rock.webp?v=0.2.0", width: OBSTACLE_WIDTH,
+const OBSTACLE_IMAGE = Object.freeze({ src: "./assets/spike-rock.webp?v=1.0.2", width: OBSTACLE_WIDTH,
   height: OBSTACLE_WIDTH * 466 / 640, feetRatio: 464 / 466 });
 const PLATFORM = Object.freeze({ width: 190, thickness: 32, height: 80, footHalfWidth: 20 });
 const BIRD_RADIUS = 28; // 輪郭を含む円。描画と当たり判定で共有。
@@ -95,20 +94,63 @@ const COURSE = Object.freeze([
   { at: 26, type: "platform" }, // 最後のスター取得後に乗れる任意の足場。
 ].map(entry => Object.freeze(entry)));
 
+// リトライ用の元定義は実行中だけ保持し、stateやsnapshotに書き込まない。
+const stageSources = new WeakMap();
+
+function stageSpeedMode(stageId, stageVersion, characterId) {
+  if (stageVersion !== 1 || (stageId !== "S07" && stageId !== "S08")) return null;
+  return stageId === "S07" && characterId === "goldfish" ? "C1" : "B1";
+}
+
+function createPreviewRunnerState(stageId, stageVersion, characterId = "shiba") {
+  const source = STAGES.find(stage => stage.stageId === stageId && stage.stageVersion === stageVersion);
+  if (!source) throw new RangeError("試遊コースの指定版が見つかりません。");
+
+  return createRunnerState(source, characterId);
+}
+
+function adjustStageSpeed(source, character, mode) {
+  const ratio = character.speed / SCROLL_SPEED;
+  return ratio === 1 ? source : {
+    ...source,
+    lifts: source.lifts.map(lift => ({ ...lift, startTime: lift.startTime / ratio, speed: lift.speed * ratio })),
+    birds: mode === "C1" ? source.birds : source.birds.map(bird => ({
+      ...bird,
+      ...(bird.speed === undefined ? {} : { speed: bird.speed * ratio }),
+      ...(bird.period === undefined ? {} : { period: bird.period / ratio }),
+    })),
+    spikes: source.spikes.map(spike => ({ ...spike, period: spike.period / ratio })),
+    fallingRocks: source.fallingRocks.map(rock => ({
+      ...rock,
+      warningTime: rock.warningTime / ratio,
+      fallStartTime: rock.fallStartTime / ratio,
+      fallDuration: rock.fallDuration / ratio,
+    })),
+  };
+}
+
 function createRunnerState(course = COURSE, characterId = course?.characterId ?? "shiba") {
+  const source = stageSources.get(course) ?? course;
   // 旧COURSE配列APIを維持し、ステージ定義／前回stateからのリトライも受け付ける。
-  const stage = Array.isArray(course) ? { course, goalDistance: COURSE_LENGTH } : course;
-  if (!stage || !Array.isArray(stage.course) ||
-      !Number.isFinite(stage.goalDistance) || stage.goalDistance <= 0) {
+  const definition = Array.isArray(source) ? { course: source, goalDistance: COURSE_LENGTH } : source;
+  if (!definition || !Array.isArray(definition.course) ||
+      !Number.isFinite(definition.goalDistance) || definition.goalDistance <= 0) {
     throw new TypeError("コース配列と正のゴール距離が必要です。");
   }
   const character = getCharacter(characterId);
+  // 正式の元定義とそこから生成した状態だけを補正対象にする。
+  const {stageId, stageVersion} = definition;
+  const mode = stageSpeedMode(stageId, stageVersion, character.characterId);
+  const canonical = mode && definition === getStage(stageId, stageVersion);
+  const stage = canonical ? adjustStageSpeed(definition, character, mode) : definition;
   const state = { stageId: stage.stageId ?? null, stageVersion: stage.stageVersion ?? 1,
     holes: (stage.holes ?? []).map(hole => ({...hole})),
     holeFailure: stage.holeFailure ?? "recover",
     crumbling: stage.crumbling ?? [],
+    lifts: (stage.lifts ?? []).map(lift => ({...lift})),
     spikes: (stage.spikes ?? []).map(spike => ({...spike})),
     routeWarnings: (stage.routeWarnings ?? []).map(route => ({...route})),
+    fallingRocks: (stage.fallingRocks ?? []).map(rock => ({...rock})),
     birds: (stage.birds ?? []).map(bird => ({...bird})), goalDistance: stage.goalDistance,
     characterId: character.characterId, speed: character.speed, jump: character.jump,
     initialLives: character.initialLives, airJumpsRemaining: character.airJumps,
@@ -116,19 +158,52 @@ function createRunnerState(course = COURSE, characterId = course?.characterId ??
     mode: "ready", lives: character.initialLives, invincibleRemaining: 0, distance: 0, animationTime: 0,
     feetY: GROUND_Y, velocityY: 0, supportId: "ground", jumpOriginY: GROUND_Y, airAction: null,
     landingUntil: 0,
-    collectedStarIds: [], elapsed: 0, score: 0, reason: null, objects: [], nextSpawn: 0,
+    collectedStarIds: [], elapsed: 0, score: 0, reason: null, collisionType: null, objects: [], nextSpawn: 0,
     course: stage.course.map(entry => ({ ...entry })).sort((a, b) => a.at - b.at) };
   // 開始画面内にある早期イベントも、購入直後から通常のsnapshot v2として保存する。
   // 旧コースには負のatがなく、旧版の初期snapshotは変化しない。
   state.nextSpawn = state.course.filter(entry => entry.at * SCROLL_SPEED <= 0).length;
   state.objects = courseObjectsAt(state, 0, state.nextSpawn);
+  if (canonical) stageSources.set(state, definition);
   return state;
 }
 
-function platformBounds(object) {
+function liftFor(state, object) {
+  return state?.lifts?.find(lift => lift.id === object.id);
+}
+
+function liftHeight(lift, elapsed) {
+  const range = lift.maxHeight - lift.minHeight;
+  const travel = Math.max(0, elapsed - lift.startTime) * lift.speed;
+  if (lift.mode === "cycle") {
+    return lift.maxHeight - Math.abs(range - travel % (2 * range));
+  }
+  const offset = Math.min(range, travel);
+  return lift.mode === "fall" ? lift.maxHeight - offset : lift.minHeight + offset;
+}
+
+// 始動・停止・折り返しの間では、リフト上面は等速で動く。
+function* liftSegments(lift, start, end) {
+  const leg = (lift.maxHeight - lift.minHeight) / lift.speed;
+  let from = start;
+  let index = Math.max(0, Math.floor((start - lift.startTime) / leg) + 1);
+  while (index <= 1 || lift.mode === "cycle") {
+    const boundary = lift.startTime + index * leg;
+    if (boundary >= end) break;
+    if (boundary > from + PHYSICS_EPSILON) {
+      yield [from, boundary];
+      from = boundary;
+    }
+    index++;
+  }
+  yield [from, end];
+}
+
+function platformBounds(object, state, elapsed = state?.elapsed) {
   const width = object.width ?? PLATFORM.width;
   const thickness = object.thickness ?? PLATFORM.thickness;
-  const top = GROUND_Y - (object.height ?? PLATFORM.height);
+  const lift = liftFor(state, object);
+  const top = GROUND_Y - (lift ? liftHeight(lift, elapsed) : (object.height ?? PLATFORM.height));
   return { left: object.x - width / 2, right: object.x + width / 2,
     top, bottom: top + thickness, width, thickness };
 }
@@ -178,7 +253,7 @@ function advanceMotion(state, seconds) {
     if (state.supportId !== null) {
       const platform = state.objects.find(object => object.type === "platform" && object.id === state.supportId);
       if (platform && overlapsPlatform(platform, platform.x + state.speed * remaining)) {
-        const bounds = platformBounds(platform);
+        const bounds = platformBounds(platform, state);
         state.feetY = bounds.top;
         const untilEdge = (bounds.right + state.speed * remaining -
           (CHARACTER_X - PLATFORM.footHalfWidth)) / state.speed;
@@ -194,6 +269,9 @@ function advanceMotion(state, seconds) {
           state.objects = state.objects.filter(o => o.id !== platform.id);
         }
         remaining = Math.max(0, remaining - Math.max(0, untilRelease));
+        if (liftFor(state, platform)) {
+          state.feetY = platformBounds(platform, state, state.elapsed - remaining).top;
+        }
       }
       state.supportId = null;
       state.airAction = "fall";
@@ -204,14 +282,7 @@ function advanceMotion(state, seconds) {
     const startY = state.feetY, velocity = state.velocityY;
     const endY = startY + velocity * remaining + state.jump.gravity * remaining * remaining / 2;
     let landing = null;
-    function considerSurface(top, id, platform = null) {
-      // 上面とほぼ同じ高さの頂点では、丸め誤差による小さな負値を0に戻す。
-      const discriminant = velocity * velocity + 2 * state.jump.gravity * (top - startY);
-      if (discriminant < -2 * state.jump.gravity * PHYSICS_EPSILON) return;
-      // 下降側の根のみ。1ステップ内で頂点をまたぐ場合も取りこぼさない。
-      const crossing = (-velocity + Math.sqrt(Math.max(0, discriminant))) / state.jump.gravity;
-      if (crossing < -PHYSICS_EPSILON || crossing > remaining + PHYSICS_EPSILON) return;
-      const time = Math.max(0, Math.min(remaining, crossing));
+    function considerLanding(top, id, platform, time) {
       const distance = state.distance - state.speed * (remaining - time);
       if (id === "ground" && groundHoleAt(state, distance)) return;
       if (platform) {
@@ -222,9 +293,42 @@ function advanceMotion(state, seconds) {
       }
       if (!landing || time < landing.time) landing = { time, top, id };
     }
+    function considerSurface(top, id, platform = null) {
+      // 上面とほぼ同じ高さの頂点では、丸め誤差による小さな負値を0に戻す。
+      const discriminant = velocity * velocity + 2 * state.jump.gravity * (top - startY);
+      if (discriminant < -2 * state.jump.gravity * PHYSICS_EPSILON) return;
+      // 下降側の根のみ。1ステップ内で頂点をまたぐ場合も取りこぼさない。
+      const crossing = (-velocity + Math.sqrt(Math.max(0, discriminant))) / state.jump.gravity;
+      if (crossing < -PHYSICS_EPSILON || crossing > remaining + PHYSICS_EPSILON) return;
+      const time = Math.max(0, Math.min(remaining, crossing));
+      considerLanding(top, id, platform, time);
+    }
     considerSurface(GROUND_Y, "ground");
     for (const object of state.objects) {
-      if (object.type === "platform") considerSurface(platformBounds(object).top, object.id, object);
+      if (object.type !== "platform") continue;
+      const lift = liftFor(state, object);
+      if (!lift) {
+        considerSurface(platformBounds(object).top, object.id, object);
+        continue;
+      }
+      const start = state.elapsed - remaining;
+      const gravity = state.jump.gravity;
+      for (const [from, to] of liftSegments(lift, start, state.elapsed)) {
+        const offset = from - start;
+        if (landing && offset >= landing.time) break;
+        const duration = to - from;
+        const top = GROUND_Y - liftHeight(lift, from);
+        const surfaceVelocity = (GROUND_Y - liftHeight(lift, to) - top) / duration;
+        const relativeY = startY + velocity * offset + gravity * offset ** 2 / 2 - top;
+        const relativeVelocity = velocity + gravity * offset - surfaceVelocity;
+        const discriminant = relativeVelocity ** 2 - 2 * gravity * relativeY;
+        // 相対座標で上から下へ横切る根だけを採用。接するだけの二重根は除く。
+        if (discriminant <= 0) continue;
+        const crossing = (-relativeVelocity + Math.sqrt(discriminant)) / gravity;
+        if (crossing < -PHYSICS_EPSILON || crossing > duration + PHYSICS_EPSILON) continue;
+        const time = offset + Math.max(0, Math.min(duration, crossing));
+        considerLanding(GROUND_Y - liftHeight(lift, start + time), object.id, object, time);
+      }
     }
     if (!landing) {
       state.feetY = endY;
@@ -250,7 +354,7 @@ function shadowY(state) {
   let surface = GROUND_Y;
   for (const object of state.objects) {
     if (object.type !== "platform" || !overlapsPlatform(object)) continue;
-    const top = platformBounds(object).top;
+    const top = platformBounds(object, state).top;
     if (top >= state.feetY - PHYSICS_EPSILON) surface = Math.min(surface, top);
   }
   return surface;
@@ -262,7 +366,25 @@ function characterCenter(state) {
 
 // speed欠損は旧静止鳥。定義ごとの世界速度(40/120)と既存elapsedだけから再生成する。
 function birdCenter(state, bird) {
-  return {x: CHARACTER_X + bird.x - state.distance - (bird.speed ?? 0) * state.elapsed, y: GROUND_Y - bird.height};
+  const height = bird.height + (bird.amplitude ?
+    bird.amplitude * Math.sin(2 * Math.PI * state.elapsed / bird.period + (bird.phase ?? 0)) : 0);
+  return {x: CHARACTER_X + bird.x - state.distance - (bird.speed ?? 0) * state.elapsed, y: GROUND_Y - height};
+}
+
+// 絶対ゲーム内時刻から再生成。着地後も同じ円を残し、追加の保存状態は持たない。
+function fallingRockPosition(state, rock) {
+  const t = state.elapsed;
+  const phase = t < rock.warningTime ? "hidden" : t < rock.fallStartTime ? "warning" :
+    t < rock.fallStartTime + rock.fallDuration ? "falling" : "landed";
+  const u = Math.max(0, Math.min(1, (t - rock.fallStartTime) / rock.fallDuration));
+  return {x: CHARACTER_X + rock.x - state.distance,
+    y: GROUND_Y - (rock.height - (rock.height - rock.radius) * u * u), phase};
+}
+function touchesFallingRock(state, rock) {
+  const p = fallingRockPosition(state, rock);
+  if (p.phase === "hidden" || p.phase === "warning") return false;
+  const c = characterCenter(state);
+  return Math.hypot(c.x - p.x, c.y - p.y) <= COLLISION.characterRadius + rock.radius;
 }
 
 // 位置は定義とelapsedだけから再計算。描画・衝突・再開で同じ関数を使う。
@@ -328,6 +450,7 @@ function recoverFromHole(state) {
   if (state.lives === 0) {
     state.mode = "finished";
     state.reason = "collision"; // 保存済みの終了形式（gameover）を維持。
+    state.collisionType = "hole";
     return;
   }
   // 後方への巻き戻しはしない。穴の直後へ移し、次の入力まで安全な地面を確保。
@@ -380,6 +503,7 @@ function updateRunner(state, seconds) {
       state.lives = 0;
       state.mode = "finished";
       state.reason = "collision";
+      state.collisionType = "hole";
       return; // 終了したサブステップではスターもゴールも処理しない。
     }
     if (state.feetY >= WORLD.height + 100) {
@@ -387,14 +511,17 @@ function updateRunner(state, seconds) {
       if (state.mode === "finished") return;
       invincible = true;
     }
-    if (!invincible && (state.objects.some(object =>
-      (object.type === "obstacle" || object.type === "wall") && touchesObject(state, object)) ||
-      state.birds.some(bird => touchesBird(state, bird)) ||
-      state.spikes.some(spike => touchesSpike(state, spike)))) {
+    const collisionType = !invincible && (state.objects.find(object =>
+      (object.type === "obstacle" || object.type === "wall") && touchesObject(state, object))?.type ||
+      (state.birds.some(bird => touchesBird(state, bird)) && "bird") ||
+      (state.spikes.some(spike => touchesSpike(state, spike)) && "spike") ||
+      (state.fallingRocks.some(rock => touchesFallingRock(state, rock)) && "fallingRock"));
+    if (collisionType) {
       state.lives = Math.max(0, state.lives - 1);
       if (state.lives === 0) {
         state.mode = "finished";
         state.reason = "collision";
+        state.collisionType = collisionType;
         return;
       }
       // 同じプレイ・サブステップを継続する。位置・ジャンプ・足場・得点は戻さない。
@@ -683,6 +810,14 @@ function drawBird(context, state, bird) {
   context.arc(x, y, BIRD_RADIUS - 2, 0, Math.PI * 2);
   context.fill(); context.stroke();
   context.clip(); // 羽ばたき中も実体が衝突円の外へはみ出さない。
+  if (bird.amplitude) {
+    // 上下の白い山形で動く鳥を識別。輪郭の内側なので衝突円は不変。
+    context.strokeStyle = "#fff"; context.lineWidth = 3;
+    context.beginPath();
+    context.moveTo(x - 6, y - 18); context.lineTo(x, y - 23); context.lineTo(x + 6, y - 18);
+    context.moveTo(x - 6, y + 18); context.lineTo(x, y + 23); context.lineTo(x + 6, y + 18);
+    context.stroke();
+  }
   if ((bird.speed ?? 0) > 0) {
     // 左端のくちばし・左を見る目・後方の羽で進行方向を示す。版2の正面顔は維持。
     context.fillStyle = "#fff2ce";
@@ -729,6 +864,35 @@ function drawBird(context, state, bird) {
   context.restore();
 }
 
+function drawFallingRock(context, state, rock) {
+  const {x, y, phase} = fallingRockPosition(state, rock);
+  if (phase === "hidden" || x + rock.radius < 0 || x - rock.radius > WORLD.width) return;
+  context.save();
+  if (phase === "warning") {
+    // 落下地点を示す破線と「!」。秒数に応じて縮む輪で接近を伝える。
+    const remaining = (rock.fallStartTime - state.elapsed) / (rock.fallStartTime - rock.warningTime);
+    context.strokeStyle = "#713b22"; context.lineWidth = 3;
+    context.setLineDash([8, 6]);
+    context.beginPath(); context.moveTo(x, GROUND_Y - rock.height + 34);
+    context.lineTo(x, GROUND_Y - 8); context.stroke(); context.setLineDash([]);
+    context.fillStyle = "#fff3bd";
+    context.beginPath(); context.arc(x, GROUND_Y - rock.height, 29, 0, Math.PI * 2); context.fill();
+    context.beginPath(); context.arc(x, GROUND_Y - rock.height, 32, -Math.PI / 2,
+      -Math.PI / 2 + Math.PI * 2 * remaining); context.stroke();
+    context.fillStyle = "#542b19"; context.font = "bold 38px sans-serif"; context.textAlign = "center";
+    context.fillText("!", x, GROUND_Y - rock.height + 14);
+    context.beginPath(); context.moveTo(x - rock.radius, GROUND_Y - 7);
+    context.lineTo(x + rock.radius, GROUND_Y - 7); context.stroke();
+  } else {
+    context.fillStyle = "#796f65"; context.strokeStyle = "#352f29"; context.lineWidth = 3;
+    context.beginPath(); context.arc(x, y, rock.radius - 1.5, 0, Math.PI * 2);
+    context.fill(); context.stroke();
+    context.beginPath(); context.moveTo(x - 10, y - 12); context.lineTo(x + 3, y - 4);
+    context.lineTo(x - 2, y + 12); context.stroke();
+  }
+  context.restore();
+}
+
 function drawSpike(context, state, spike) {
   const {x,y} = spikeCenter(state, spike);
   if(x + SPIKE_RADIUS < 0 || x - SPIKE_RADIUS > WORLD.width) return;
@@ -768,7 +932,7 @@ function crumbleProgress(state, object) {
 }
 
 function drawPlatform(context, object, state) {
-  const { left, top, width, thickness } = platformBounds(object);
+  const { left, top, width, thickness } = platformBounds(object, state);
   const progress = crumbleProgress(state, object);
   context.fillStyle = progress === null ? "#79c9d4" : progress > .65 ? "#ed9962" : "#e4bc85";
   context.fillRect(left, top, width, thickness);
@@ -777,6 +941,19 @@ function drawPlatform(context, object, state) {
   context.strokeStyle = progress === null ? "#397b85" : "#65402c";
   context.lineWidth = 2;
   context.strokeRect(left + 1, top + 1, width - 2, thickness - 2);
+  if (liftFor(state, object)) {
+    // 上下の山形を上面の帯と分け、色に頼らず固定足場と区別する。
+    for (let x = left + 22; x < left + width - 10; x += 44) {
+      context.beginPath();
+      context.moveTo(x - 6, top + 16);
+      context.lineTo(x, top + 10);
+      context.lineTo(x + 6, top + 16);
+      context.moveTo(x - 6, top + 21);
+      context.lineTo(x, top + 27);
+      context.lineTo(x + 6, top + 21);
+      context.stroke();
+    }
+  }
   if (progress !== null) {
     context.lineWidth = state.supportId === object.id ? 4 : 3;
     for (let x = left + 20; x < left + width - 10; x += 44) {
@@ -897,6 +1074,7 @@ function renderScene(context, canvas, state, characterImages, obstacleImage) {
   drawObjects(context, state, obstacleImage);
   for (const spike of state.spikes) drawSpike(context, state, spike);
   for (const bird of state.birds) drawBird(context, state, bird);
+  for (const rock of state.fallingRocks) drawFallingRock(context, state, rock);
   drawGoal(context, state);
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const hitProgress = 1 - state.hitFeedbackRemaining / HIT_FEEDBACK_SECONDS;
@@ -958,6 +1136,19 @@ function resizeCanvas(canvas, stage, viewport) {
 function isFatalHoleFall(state) {
   return state.mode === "finished" && state.reason === "collision" &&
     state.holeFailure === "fatal" && state.feetY > GROUND_Y + PHYSICS_EPSILON;
+}
+
+// 最後の残機を失った原因だけを表示する。snapshotには含めない。
+const COLLISION_MESSAGES = new Map([
+  ["obstacle", "トゲ岩にぶつかったよ。"],
+  ["bird", "鳥にぶつかったよ。"],
+  ["spike", "トゲにぶつかったよ。"],
+  ["fallingRock", "落下岩にぶつかったよ。"],
+  ["wall", "壁にぶつかったよ。"],
+  ["hole", "穴に落ちてしまった！"],
+]);
+function collisionMessage(type) {
+  return COLLISION_MESSAGES.get(type) ?? "障害物にぶつかったよ。";
 }
 
 function initializeRunner(session = null) {
@@ -1061,6 +1252,7 @@ function initializeRunner(session = null) {
     loadCharacterImages(characterImages, state.characterId, requestRedraw);
     canvas.setAttribute("aria-label", `地面を走る${definition.name}とトゲ岩、乗れる足場、スター、ゴールの旗。` +
       "走行中にタップするとジャンプします。旗のラインを通過するとクリアです。");
+    if (!isStagePreview) return;
     for (const option of stageSelect.options) {
       option.textContent = describeStage(STAGES.find(definition => definition.stageId === option.value));
     }
@@ -1118,7 +1310,8 @@ function initializeRunner(session = null) {
     if (!hideResult) {
       document.getElementById("runner-result-title").textContent = state.reason === "clear" ? "クリア！" : "ゲームオーバー";
       document.getElementById("runner-result-message").textContent = state.reason === "clear" ?
-        "ゴールまで走りきったよ！" : isFatalHoleFall(state) ? "穴に落ちてしまった！もう一度挑戦しよう！" : "トゲ岩にぶつかったよ。もう一度挑戦しよう！";
+        "ゴールまで走りきったよ！" : (stageSpeedMode(state.stageId, state.stageVersion, state.characterId) ? collisionMessage(state.collisionType) :
+          isFatalHoleFall(state) ? "穴に落ちてしまった！" : "トゲ岩にぶつかったよ。") + "もう一度挑戦しよう！";
       document.getElementById("runner-result-score").textContent = state.score;
       document.getElementById("runner-result-progress").textContent = progress;
       result.dataset.reason=state.reason;
@@ -1126,7 +1319,19 @@ function initializeRunner(session = null) {
         const view=session.view,r=view.result;
         const confirmed=r&&!view.dirty&&!view.error&&view.savedPlay?.status==='finished';
         document.getElementById('runner-result-title').textContent=confirmed?(r.play.result.reason==='retire'?'リタイアしました':r.play.result.reason==='clear'?'クリア！':'ゲームオーバー'):'結果を保存中…';
-        document.getElementById('runner-result-message').textContent=confirmed?(r.play.result.reason==='retire'?'途中の得点は最高記録にはなりません。ステージやキャラクターを選び直せます。':isFatalHoleFall(state)?'穴に落ちてしまった！もう一度挑戦しよう！':'保存しました。下のボタンで再挑戦！'):view.error?'保存できませんでした。追加コインなしで最後の保存から再開できます。':'保存が終わるまで待ってね。';
+        const savedMessage = '保存しました。下のボタンで再挑戦！';
+        let message = view.error ? '保存できませんでした。追加コインなしで最後の保存から再開できます。' : '保存が終わるまで待ってね。';
+        if (confirmed) {
+          const {reason} = r.play.result;
+          message = savedMessage;
+          if (reason === 'retire') message = '途中の得点は最高記録にはなりません。ステージやキャラクターを選び直せます。';
+          if (reason === 'gameover' && isFatalHoleFall(state)) message = '穴に落ちてしまった！もう一度挑戦しよう！';
+          if (reason === 'gameover' && stageSpeedMode(state.stageId, state.stageVersion, state.characterId)) {
+            const sameResult = r.play.id === view.savedPlay.id && r.play.updatedAt === view.savedPlay.updatedAt;
+            message = collisionMessage(sameResult ? view.state.collisionType : null) + savedMessage;
+          }
+        }
+        document.getElementById('runner-result-message').textContent = message;
         if(view.error)document.getElementById('runner-result-title').textContent='まだ保存できていません';
         document.getElementById('runner-result-score').textContent=confirmed?r.play.score:state.score;
         document.getElementById('runner-result-record').textContent=confirmed?(r.stageRecord||r.characterRecord||''):'';
@@ -1237,7 +1442,7 @@ function initializeRunner(session = null) {
     if (pendingFrame !== null) cancelAnimationFrame(pendingFrame);
     pendingFrame = null;
     previousTimestamp = null;
-    state = createRunnerState(selected, state.characterId);
+    state = createPreviewRunnerState(selected.stageId, selected.stageVersion, state.characterId);
     stageDetails.textContent = describeStage(selected);
     updateControls();
     requestRedraw();
@@ -1253,7 +1458,7 @@ function initializeRunner(session = null) {
     if (pendingFrame !== null) cancelAnimationFrame(pendingFrame);
     pendingFrame = null;
     previousTimestamp = null;
-    state = createRunnerState(state, selected.characterId);
+    state = createPreviewRunnerState(state.stageId, state.stageVersion, selected.characterId);
     updateCharacterDetails();
     updateControls();
     requestRedraw();
@@ -1373,7 +1578,7 @@ function restoreRunner(play) {
   if(s.nextSpawn!==next||!Array.isArray(s.collectedStarIds)||new Set(s.collectedStarIds).size!==s.collectedStarIds.length||
     !s.collectedStarIds.every(id=>Number.isInteger(id)&&id>=0&&id<next&&state.course[id].type==='star')||
     s.score!==s.collectedStarIds.length*10||s.score!==play.score||s.score>100)throw new Error('スター記録が不正です。');
-  // 版7だけ崩れる足場の不在を認める。通常足場・他object・旧版は従来どおり完全一致。
+  // 定義にある崩れる足場の不在を認める。通常足場と他objectは完全一致。
   const presentIds=new Set(Array.isArray(s.objects)?s.objects.map(o=>o?.id):[]);
   const expected=courseObjectsAt(state,s.distance,next,s.collectedStarIds).filter(o=> {
     const crumble=state.crumbling.find(p=>p.id===o.id);
@@ -1385,7 +1590,7 @@ function restoreRunner(play) {
     const e=expected[i];return Object.keys(o).length===Object.keys(e).length&&Object.keys(e).every(k=>k==='x'?Math.abs(o.x-e.x)<1e-6:o[k]===e[k]);
   }))throw new Error('コース状態が不正です。');
   if(s.hitPoint!==null && (!s.hitPoint||Object.keys(s.hitPoint).sort().join(',')!=='distance,x,y'||!Object.values(s.hitPoint).every(Number.isFinite)))throw new Error('衝撃状態が不正です。');
-  if(s.supportId!==null && s.supportId!=='ground' && !s.objects.some(o=>o.id===s.supportId&&o.type==='platform'&&overlapsPlatform(o)&&Math.abs(platformBounds(o).top-s.feetY)<1e-6))throw new Error('足場状態が不正です。');
+  if(s.supportId!==null && s.supportId!=='ground' && !s.objects.some(o=>o.id===s.supportId&&o.type==='platform'&&overlapsPlatform(o)&&Math.abs(platformBounds(o,state,s.elapsed).top-s.feetY)<1e-6))throw new Error('足場状態が不正です。');
   if(s.supportId==='ground'&&(s.feetY!==GROUND_Y||s.velocityY!==0||groundHoleAt(state,s.distance)))throw new Error('接地状態が不正です。');
   const crumble=state.crumbling.find(p=>p.id===s.supportId);
   if(crumble && (s.landingUntil<CHARACTER_SET.landingSeconds ||
@@ -1399,5 +1604,6 @@ export {snapshotRunner,restoreRunner,STAGES,getStage};
 
 // コースとゲーム状態はDOMから独立。配置の差し替えや決定的なルール検証に使う。
 export { ANIMATION_SETS, loadCharacterImages, drawCharacter, describeCharacter, selectionItems, renderSelectionCards, CHARACTERS, getCharacter, COURSE, COLLISION, CHARACTER_X, SPAWN_X, CHARACTER_IMAGE, CHARACTER_SET, OBSTACLE_IMAGE, PLATFORM, GROUND_Y, JUMP, COURSE_LENGTH, SCROLL_SPEED,
-  createRunnerState, updateRunner, resumeRunner, startJump, progressPercent, goalX, characterCenter, characterPose,
+  createRunnerState, createPreviewRunnerState, updateRunner, resumeRunner, startJump, progressPercent, goalX, characterCenter, characterPose,
+  fallingRockPosition, touchesFallingRock, drawFallingRock,
   spikeCenter, touchesSpike, SPIKE_RADIUS, drawSpike, drawBird, drawRouteWarnings, platformBounds, wallBounds, birdCenter, touchesBird, BIRD_RADIUS, characterBob, shadowY, crumbleProgress, drawPlatform };
