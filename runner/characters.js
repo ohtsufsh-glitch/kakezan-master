@@ -1,10 +1,14 @@
+function defineJump(height, duration) {
+  return Object.freeze({ height, duration,
+    initialVelocity: 4 * height / duration,
+    gravity: 8 * height / (duration * duration) });
+}
+
 // 公開選択用の通常5匹と、内部モデル専用の秘密キャラを分離する。
 function defineCharacters(definitions) {
   return Object.freeze(definitions.map(({ height, duration, feet, ...definition }) => Object.freeze({
     airJumps: 0, ...definition,
-    jump: Object.freeze({ height, duration,
-      initialVelocity: 4 * height / duration,
-      gravity: 8 * height / (duration * duration) }),
+    jump: defineJump(height, duration),
     image: Object.freeze({ src: `../assets/plush/${definition.characterId}.webp`,
       maxSize: 100, feetRatio: feet / 512 }),
   })));
@@ -13,8 +17,8 @@ function defineCharacters(definitions) {
 const CHARACTERS = defineCharacters([
   { characterId: "shiba", name: "しば犬", speed: 200, height: 120, duration: 0.90,
     ability: Object.freeze({ speed: "中", jump: "中" }), initialLives: 2, feature: "バランスよく走る", feet: 465 },
-  { characterId: "sloth", name: "なまけもの", speed: 170, height: 125, duration: 1.10,
-    ability: Object.freeze({ speed: "低", jump: "中" }), initialLives: 2, feature: "ゆっくり走る", feet: 512 },
+  { characterId: "sloth", name: "なまけもの", speed: 34, height: 125, duration: 5.50,
+    ability: Object.freeze({ speed: "低", jump: "中" }), initialLives: 2, feature: "とてもゆっくり走って、長くジャンプ", feet: 512 },
   { characterId: "goldfish", name: "金魚", speed: 185, height: 160, duration: 1.05,
     ability: Object.freeze({ speed: "中", jump: "高" }), initialLives: 2, feature: "高くジャンプ", feet: 454 },
   { characterId: "salamander", name: "オオサンショウウオ", speed: 230, height: 105, duration: 0.82,
@@ -29,7 +33,15 @@ const SECRET_CHARACTERS = defineCharacters([
     ability: Object.freeze({ speed: "中", jump: "中" }), initialLives: 3, airJumps: 1, feature: "空中で追加ジャンプ1回", feet: 414 },
 ]);
 
-function getCharacter(characterId) {
+// 能力版のない購入済みsnapshot v2から再開する場合にだけ使う。
+const LEGACY_SLOTH = Object.freeze({
+  ...CHARACTERS.find(c => c.characterId === "sloth"),
+  speed: 170,
+  jump: defineJump(125, 1.10),
+});
+
+function getCharacter(characterId, {legacySloth = false} = {}) {
+  if (legacySloth && characterId === "sloth") return LEGACY_SLOTH;
   const character = [...CHARACTERS, ...SECRET_CHARACTERS].find(definition => definition.characterId === characterId);
   if (!character) throw new TypeError("有効なキャラクターIDが必要です。");
   return character;

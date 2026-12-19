@@ -129,7 +129,9 @@ function adjustStageSpeed(source, character, mode) {
   };
 }
 
-function createRunnerState(course = COURSE, characterId = course?.characterId ?? "shiba") {
+const SLOTH_ABILITY_VERSION = 1;
+
+function createRunnerState(course = COURSE, characterId = course?.characterId ?? "shiba", {legacySloth = false} = {}) {
   const source = stageSources.get(course) ?? course;
   // 旧COURSE配列APIを維持し、ステージ定義／前回stateからのリトライも受け付ける。
   const definition = Array.isArray(source) ? { course: source, goalDistance: COURSE_LENGTH } : source;
@@ -137,7 +139,7 @@ function createRunnerState(course = COURSE, characterId = course?.characterId ??
       !Number.isFinite(definition.goalDistance) || definition.goalDistance <= 0) {
     throw new TypeError("コース配列と正のゴール距離が必要です。");
   }
-  const character = getCharacter(characterId);
+  const character = getCharacter(characterId, {legacySloth});
   // 正式の元定義とそこから生成した状態だけを補正対象にする。
   const {stageId, stageVersion} = definition;
   const mode = stageSpeedMode(stageId, stageVersion, character.characterId);
@@ -153,6 +155,7 @@ function createRunnerState(course = COURSE, characterId = course?.characterId ??
     fallingRocks: (stage.fallingRocks ?? []).map(rock => ({...rock})),
     birds: (stage.birds ?? []).map(bird => ({...bird})), goalDistance: stage.goalDistance,
     characterId: character.characterId, speed: character.speed, jump: character.jump,
+    ...(characterId === "sloth" && !legacySloth ? {abilityVersion: SLOTH_ABILITY_VERSION} : {}),
     initialLives: character.initialLives, airJumpsRemaining: character.airJumps,
     hitFeedbackRemaining: 0, hitPoint: null,
     mode: "ready", lives: character.initialLives, invincibleRemaining: 0, distance: 0, animationTime: 0,
@@ -1557,14 +1560,20 @@ const SNAPSHOT_KEYS = ['distance','elapsed','lives','score','invincibleRemaining
   'animationTime','landingUntil','hitFeedbackRemaining','hitPoint','nextSpawn',
   'objects','collectedStarIds','mode','reason'];
 function snapshotRunner(state) {
-  return structuredClone({version:2,...Object.fromEntries(SNAPSHOT_KEYS.map(k=>[k,state[k]]))});
+  const snapshot = {version:2,...Object.fromEntries(SNAPSHOT_KEYS.map(k=>[k,state[k]]))};
+  if (state.characterId === "sloth" && state.abilityVersion === SLOTH_ABILITY_VERSION) {
+    snapshot.abilityVersion = SLOTH_ABILITY_VERSION;
+  }
+  return structuredClone(snapshot);
 }
 function restoreRunner(play) {
   const s=play.snapshot;
   const stage=getStage(play.stageId,play.stageVersion);
   if(!stage || s?.version!==2) throw new Error('この途中記録は現在の版では正確に再開できません。購入記録は保持されています。');
-  const state=createRunnerState(stage,play.characterId);
-  if(!s || Object.keys(s).length!==SNAPSHOT_KEYS.length+1 || !SNAPSHOT_KEYS.every(k=>Object.hasOwn(s,k)))throw new Error('途中状態の項目が不正です。');
+  const hasAbilityVersion=Object.hasOwn(s,'abilityVersion');
+  if(hasAbilityVersion&&(play.characterId!=='sloth'||s.abilityVersion!==SLOTH_ABILITY_VERSION))throw new Error('途中状態の能力版が不正です。');
+  if(Object.keys(s).length!==SNAPSHOT_KEYS.length+1+Number(hasAbilityVersion)||!SNAPSHOT_KEYS.every(k=>Object.hasOwn(s,k)))throw new Error('途中状態の項目が不正です。');
+  const state=createRunnerState(stage,play.characterId,{legacySloth:!hasAbilityVersion});
   const finite=['distance','elapsed','lives','score','invincibleRemaining','feetY','velocityY',
     'jumpOriginY','airJumpsRemaining','animationTime','landingUntil','hitFeedbackRemaining','nextSpawn'];
   if(!finite.every(k=>Number.isFinite(s[k])&&Math.abs(s[k])<=1000000) ||

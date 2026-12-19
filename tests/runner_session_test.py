@@ -142,6 +142,162 @@ class RunnerSessionTest(unittest.TestCase):
         }"""), [True, 'S08', 100, 4])
 
 
+    def test_legacy_sloth_resumes_all_three_checkpoints(self):
+        # 正式購入・保存で v1.0.1 が生成した合成snapshotを使う。
+        snapshots = json.loads((plush.ROOT / 'tests/fixtures/runner-sloth-v1.0.1-snapshots.json').read_text())
+        for phase, snapshot in snapshots.items():
+            with self.subTest(phase=phase):
+                self.page.evaluate(plush.FIXTURE_HELPERS)
+                play_id = self.page.evaluate("""async snapshot=>{
+                  const data=plushFixture();
+                  const at='2020-01-01T00:00:00.000Z', id='legacy-sloth';
+                  data.runnerPlays.push({id,profile:'student',game:'runner',schemaVersion:1,
+                    stageId:'S01',stageVersion:2,characterId:'sloth',startedAt:at,updatedAt:at,
+                    status:'active',score:snapshot.score,snapshot});
+                  data.coinSpends.push({id,profile:'student',game:'runner',amount:30,at});
+                  await plushInstall(validateBackup({backupFormat:BACKUP_FORMAT,backupVersion:12,data}));
+                  return id;
+                }""", snapshot)
+                self.assert_sloth_resume(play_id, snapshot, speed=170, duration=1.10, ability_version=None)
+
+    def test_new_sloth_resumes_all_three_checkpoints_and_backup_roundtrip(self):
+        page = self.page
+        play = page.evaluate("""async()=>{
+          await plushInstall(plushFixture());
+          return buy({characterId:'sloth'});
+        }""")
+        self.assertEqual((play['snapshot']['distance'], play['snapshot']['elapsed'],
+                          play['snapshot']['mode']), (0, 0, 'ready'))
+        saved = self.assert_sloth_resume(play['id'], play['snapshot'], speed=34,
+                                         duration=5.50, ability_version=1)
+        self.assertEqual(saved['snapshot']['supportId'], 'ground')
+        saved = self.assert_sloth_resume(play['id'], saved['snapshot'], speed=34,
+                                         duration=5.50, ability_version=1)
+        self.assertEqual(saved['snapshot']['airAction'], 'jump')
+
+        with page.expect_download() as downloaded:
+            page.evaluate('exportBackup()')
+        with open(downloaded.value.path(), 'rb') as backup_file:
+            content = backup_file.read()
+        self.assertEqual(json.loads(content)['backupVersion'], 12)
+        context = self.browser.new_context()
+        self.addCleanup(context.close)
+        restored_page = context.new_page()
+        restored_page.goto(self.url)
+        restored_page.wait_for_function('appReady')
+        restored_page.locator('#backup-file').set_input_files({
+            'name': 'synthetic-sloth.json', 'mimeType': 'application/json', 'buffer': content,
+        })
+        restored_page.wait_for_function('pendingRestore !== null')
+        restored_page.once('dialog', lambda dialog: dialog.accept())
+        restored_page.evaluate('applyRestore()')
+        self.assertIn('復元が完了しました', restored_page.locator('#backup-preview').inner_text())
+        self.assert_sloth_resume(play['id'], saved['snapshot'], speed=34, duration=5.50,
+                                 ability_version=1, page=restored_page)
+
+    def assert_sloth_resume(self, play_id, snapshot, *, speed, duration, ability_version, page=None):
+        page = self.page if page is None else page
+        page.reload()
+        page.wait_for_function('appReady')
+        self.assertEqual(page.evaluate("""async()=>[DB_VERSION,BACKUP_VERSION,db.version]"""), [12, 12, 12])
+        saved = page.evaluate("""async ({id,snapshot,speed,duration,abilityVersion})=>{
+          const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+          const check=(ok,label)=>{if(!ok)throw Error(label);};
+          const near=(a,b)=>Math.abs(a-b)<1e-7;
+          const model=await loadRunnerModel();
+          const session=await openRunnerSession('student',id,{lifecycle:false});
+          const start=session.view.state;
+          check(start.mode==='paused'&&equal(model.snapshotRunner(start),{...snapshot,mode:'paused'}),
+            '復元位置・ジャンプ・能力版');
+          check(start.speed===speed&&start.jump.height===125&&start.jump.duration===duration
+            &&start.lives===2,'復元能力');
+          check((await purchaseRunnerPlay({profile:'student',stageId:'S01',characterId:'sloth'})).id===id,
+            '購入済みの記録を継続');
+          await session.resume();
+          const wasJumping=snapshot.airAction==='jump';
+          const shouldJump=wasJumping||snapshot.distance>0;
+          if(shouldJump&&!wasJumping)await session.jump();
+          const interval=0.2;
+          await session.advance(interval);
+          const state=session.view.state;
+          check(near(state.distance,snapshot.distance+speed*interval),'再開後の走行距離');
+          if(shouldJump){
+            const t=wasJumping?0.4:0.2;
+            const y=470-4*125*(t/duration)*(1-t/duration);
+            check(state.airAction==='jump'&&near(state.feetY,y),'再開後のジャンプ軌道');
+            if(wasJumping){
+              await session.advance(duration/2-t);
+              check(near(session.view.state.feetY,345),'ジャンプの最高点');
+              await session.advance(duration/2+0.01);
+              check(session.view.state.supportId==='ground','指定時間で着地');
+            }
+          }
+          await session.close();
+          const saved=session.view.savedPlay;
+          check(saved.snapshot.version===2&&
+            (abilityVersion===null?!Object.hasOwn(saved.snapshot,'abilityVersion'):
+              saved.snapshot.abilityVersion===abilityVersion),'再保存の能力版');
+          const spends=await readAll('coinSpends');
+          check(spends.length===1&&spends[0].amount===30,'再開の追加課金なし');
+          return saved;
+        }""", dict(id=play_id, snapshot=snapshot, speed=speed, duration=duration, abilityVersion=ability_version))
+        return saved
+
+    def test_sloth_ability_version_validation_and_no_switch_after_purchase(self):
+        self.page.evaluate("""async()=>{
+          const check=(ok,label)=>{if(!ok)throw Error(label);};
+          await plushInstall(plushFixture());
+          const play=await buy({characterId:'sloth'});
+          const data=await snapshotAllStores();
+          const snapshot=play.snapshot;
+          for(const [characterId,abilityVersion] of
+              [['sloth',2],['sloth','1'],['sloth',null],['sloth',undefined],['shiba',1]]){
+            const bad={...play,characterId,snapshot:{...snapshot,abilityVersion}};
+            check(await rejected(()=>m.restoreRunner(bad)),'不正能力版の再開');
+            check(await rejected(()=>validateBackup({backupFormat:BACKUP_FORMAT,backupVersion:12,
+              data:{...data,runnerPlays:[bad]}})),'不正能力版の取り込み');
+          }
+          const legacy=structuredClone(snapshot);
+          delete legacy.abilityVersion;
+          check(await rejected(()=>saveRunnerState('student',play.id,play.updatedAt,legacy)),
+            '新能力から旧能力への変更');
+          const old={...play,snapshot:legacy};
+          await runnerTransaction(['runnerPlays'],tx=>tx.objectStore('runnerPlays').put(old));
+          check(await rejected(()=>saveRunnerState('student',play.id,play.updatedAt,snapshot)),
+            '旧能力から新能力への変更');
+          check(!Object.hasOwn(m.snapshotRunner(m.createRunnerState(m.STAGES[0],'shiba')),'abilityVersion'),
+            '他キャラクターの保存項目');
+        }""")
+
+    def test_new_sloth_abilities_in_every_stage_and_retries(self):
+        self.page.evaluate("""async()=>{
+          const check=(ok,label)=>{if(!ok)throw Error(label);};
+          const checkAbility=({speed,jump,initialLives})=>{
+            check(speed===34&&jump.height===125&&jump.duration===5.50&&initialLives===2,'新能力');
+          };
+          const c=m.getCharacter('sloth');
+          check(c.feature==='とてもゆっくり走って、長くジャンプ'
+            &&m.describeCharacter(c).endsWith(c.feature),'特徴説明');
+          for(const {stageId,stageVersion} of m.STAGES){
+            const preview=m.createPreviewRunnerState(stageId,stageVersion,'sloth');
+            checkAbility(preview);
+            checkAbility(m.createRunnerState(preview));
+            let previous;
+            for(let attempt=0;attempt<2;attempt++){
+              const play=await buy({profile:'test',stageId,characterId:'sloth'});
+              check(play.id!==previous&&play.snapshot.abilityVersion===1,'新規購入・再挑戦');
+              previous=play.id;
+              const session=await openRunnerSession('test',play.id,{lifecycle:false});
+              checkAbility(session.view.state);
+              check(session.beginRetire(),'リタイア開始');
+              await session.retire();
+              await session.close();
+            }
+          }
+          const spends=await readAll('coinSpends');
+          check(spends.length===16&&spends.every(s=>s.amount===0),'テストモード無料');
+        }""")
+
     def test_two_tabs_double_tap_and_ufo_spend_serialize(self):
         other=self.context.new_page();other.goto(self.url);other.wait_for_function('appReady')
         self.page.evaluate("window.pending=Promise.all(Array.from({length:5},()=>buy()))")
