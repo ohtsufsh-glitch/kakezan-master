@@ -241,7 +241,9 @@ class RunnerDifficultyTest(unittest.TestCase):
             const goals=[];
             for(const lives of [1,2]){
               const g=m.createRunnerState({goalDistance:1000,course:[]},c.characterId);
-              g.mode='running';g.lives=lives;g.distance=999;
+              g.mode='running';g.lives=lives;
+              // キャラの速度によらず、壁との衝突とゴールを同じ更新で発生させる。
+              g.distance=g.goalDistance-g.speed/(2*hz);
               g.objects=[{id:'wall',type:'wall',x:186,width:40,height:180},
                 {id:'star',type:'star',x:186,height:0}];
               m.updateRunner(g,1/hz);

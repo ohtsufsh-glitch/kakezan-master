@@ -1,0 +1,167 @@
+{
+  "ready": {
+    "version": 2,
+    "distance": 0,
+    "elapsed": 0,
+    "lives": 2,
+    "score": 0,
+    "invincibleRemaining": 0,
+    "feetY": 470,
+    "velocityY": 0,
+    "supportId": "ground",
+    "jumpOriginY": 470,
+    "airAction": null,
+    "airJumpsRemaining": 0,
+    "animationTime": 0,
+    "landingUntil": 0,
+    "hitFeedbackRemaining": 0,
+    "hitPoint": null,
+    "nextSpawn": 4,
+    "objects": [
+      {
+        "at": -2.41,
+        "type": "star",
+        "height": 0,
+        "spawnDistance": -482,
+        "id": 0,
+        "x": 526
+      },
+      {
+        "at": -1.21,
+        "type": "star",
+        "height": 0,
+        "spawnDistance": -242,
+        "id": 1,
+        "x": 766
+      },
+      {
+        "at": -0.11,
+        "type": "obstacle",
+        "spawnDistance": -22,
+        "id": 2,
+        "x": 986
+      },
+      {
+        "at": -0.11,
+        "type": "star",
+        "height": 120,
+        "spawnDistance": -22,
+        "id": 3,
+        "x": 986
+      }
+    ],
+    "collectedStarIds": [],
+    "mode": "ready",
+    "reason": null
+  },
+  "ground": {
+    "version": 2,
+    "distance": 34.00000000000001,
+    "elapsed": 0.19999999999999998,
+    "lives": 2,
+    "score": 0,
+    "invincibleRemaining": 0,
+    "feetY": 470,
+    "velocityY": 0,
+    "supportId": "ground",
+    "jumpOriginY": 470,
+    "airAction": null,
+    "airJumpsRemaining": 0,
+    "animationTime": 0.19999999999999998,
+    "landingUntil": 0,
+    "hitFeedbackRemaining": 0,
+    "hitPoint": null,
+    "nextSpawn": 4,
+    "objects": [
+      {
+        "at": -2.41,
+        "type": "star",
+        "height": 0,
+        "spawnDistance": -482,
+        "id": 0,
+        "x": 492.00000000000006
+      },
+      {
+        "at": -1.21,
+        "type": "star",
+        "height": 0,
+        "spawnDistance": -242,
+        "id": 1,
+        "x": 732.0000000000009
+      },
+      {
+        "at": -0.11,
+        "type": "obstacle",
+        "spawnDistance": -22,
+        "id": 2,
+        "x": 952.0000000000009
+      },
+      {
+        "at": -0.11,
+        "type": "star",
+        "height": 120,
+        "spawnDistance": -22,
+        "id": 3,
+        "x": 952.0000000000009
+      }
+    ],
+    "collectedStarIds": [],
+    "mode": "paused",
+    "reason": null
+  },
+  "jump": {
+    "version": 2,
+    "distance": 67.99999999999997,
+    "elapsed": 0.4000000000000004,
+    "lives": 2,
+    "score": 0,
+    "invincibleRemaining": 0,
+    "feetY": 395.61983471074336,
+    "velocityY": -289.2561983471078,
+    "supportId": null,
+    "jumpOriginY": 470,
+    "airAction": "jump",
+    "airJumpsRemaining": 0,
+    "animationTime": 0.4000000000000004,
+    "landingUntil": 0,
+    "hitFeedbackRemaining": 0,
+    "hitPoint": null,
+    "nextSpawn": 4,
+    "objects": [
+      {
+        "at": -2.41,
+        "type": "star",
+        "height": 0,
+        "spawnDistance": -482,
+        "id": 0,
+        "x": 457.9999999999996
+      },
+      {
+        "at": -1.21,
+        "type": "star",
+        "height": 0,
+        "spawnDistance": -242,
+        "id": 1,
+        "x": 698.0000000000018
+      },
+      {
+        "at": -0.11,
+        "type": "obstacle",
+        "spawnDistance": -22,
+        "id": 2,
+        "x": 918.0000000000018
+      },
+      {
+        "at": -0.11,
+        "type": "star",
+        "height": 120,
+        "spawnDistance": -22,
+        "id": 3,
+        "x": 918.0000000000018
+      }
+    ],
+    "collectedStarIds": [],
+    "mode": "paused",
+    "reason": null
+  }
+}

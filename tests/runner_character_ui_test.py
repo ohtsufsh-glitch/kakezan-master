@@ -13,7 +13,7 @@ import runner_preview_test as preview
 
 CHARACTERS = {
     'shiba': ('しば犬', 200, 120, .90, 2),
-    'sloth': ('なまけもの', 170, 125, 1.10, 2),
+    'sloth': ('なまけもの', 34, 125, 5.50, 2),
     'goldfish': ('金魚', 185, 160, 1.05, 2),
     'salamander': ('オオサンショウウオ', 230, 105, .82, 3),
     'bear': ('くま', 180, 130, 1.00, 3),

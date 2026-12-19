@@ -25,7 +25,7 @@ class RunnerAscentPhysicsTest(unittest.TestCase):
 
     def test_frozen_definitions_counts_and_unchanged_branches(self):
         p=self.model()
-        self.assertEqual(p.evaluate('()=>runnerModel.STAGES.map(s=>runnerModel.getStage(s.stageId,["S05","S06"].includes(s.stageId)?4:s.stageVersion))'),BASE['stages'])
+        self.assertEqual(p.evaluate('()=>runnerModel.STAGES.filter(s=>s.difficulty<=6).map(s=>runnerModel.getStage(s.stageId,["S05","S06"].includes(s.stageId)?4:s.stageVersion))'),BASE['stages'])
         self.assertTrue(p.evaluate('''()=>{
           const m=runnerModel;
           for(const id of ['S05','S06']){

@@ -720,8 +720,8 @@
     .runner-retire-actions button { flex:1 1 10rem; min-height:48px; overflow-wrap:anywhere; }
     #runner-retire-confirm { color:#8b2438; border:2px solid #a94b5a; background:#fff; }
   </style>
-  <link rel="stylesheet" href="./runner/balance.css?v=0.3.0">
-  <link rel="stylesheet" href="./runner/selection.css?v=0.3.0">
+  <link rel="stylesheet" href="./runner/balance.css?v=1.0.2">
+  <link rel="stylesheet" href="./runner/selection.css?v=1.0.2">
 </head>
 <body>
 <!-- 立体的な金貨イラスト：ホーム・正解時に共用 -->
@@ -1232,7 +1232,7 @@
 <script>
 "use strict";
 // かけざんマスター：画面に表示するアプリ版はこの定数で管理。
-const APP_VERSION = "v1.0.1";
+const APP_VERSION = "v1.0.2";
 // v0.1.0の履歴・コイン・バックアップの参照用。出題対象にはしない。
 const LEGACY_ERAS = [
   ["E01", "旧石器・縄文・弥生"],
@@ -3365,11 +3365,11 @@ function validIndexList(values, max) {
   return Array.isArray(values) && new Set(values).size === values.length && values.every(i => Number.isInteger(i) && i >= 0 && i < max);
 }
 // runnerPlaysの保存形式・集計・正式プレイの内部API。公開導線はIssue #93。
-const RUNNER_STAGE_IDS = Object.freeze(['S01','S02','S03','S04','S05','S06']);
+const RUNNER_STAGE_IDS = Object.freeze(['S01','S02','S03','S04','S05','S06','S07','S08']);
 // 集計の同点順位を保つため、新IDは既存ID列の末尾へ追加する。
 const RUNNER_CHARACTER_IDS = Object.freeze(['shiba','sloth','goldfish','salamander','secret_yuniko','bear']);
 // 対応する(ID, 版)。コース実体との最終照合はgetStage/restoreRunnerが行う。
-const RUNNER_STAGE_VERSIONS = Object.freeze({S01:[1,2],S02:[1,2,3,4],S03:[1,2,3,4],S04:[1,2,3,4,5],S05:[1,2,3,4,5,6,7],S06:[1,2,3,4,5,6,7]});
+const RUNNER_STAGE_VERSIONS = Object.freeze({S01:[1,2],S02:[1,2,3,4],S03:[1,2,3,4],S04:[1,2,3,4,5],S05:[1,2,3,4,5,6,7],S06:[1,2,3,4,5,6,7],S07:[1],S08:[1]});
 function runnerInitialLives(id) { return ['salamander','secret_yuniko','bear'].includes(id)?3:2; }
 function runnerCanResume(play) { return play.status==='active' && RUNNER_STAGE_VERSIONS[play.stageId]?.includes(play.stageVersion) && play.snapshot?.version===2; }
 function exactRunnerFields(value, fields) {
@@ -3391,6 +3391,10 @@ function validateRunnerPlays(records) {
       const s=p.snapshot;
       if(s?.version===2) {
         const keys=['version','distance','elapsed','lives','score','invincibleRemaining','feetY','velocityY','supportId','jumpOriginY','airAction','airJumpsRemaining','animationTime','landingUntil','hitFeedbackRemaining','hitPoint','nextSpawn','objects','collectedStarIds','mode','reason'];
+        if(Object.hasOwn(s,'abilityVersion')) {
+          if(p.characterId!=='sloth'||s.abilityVersion!==1)throw new Error('ランナーの途中状態の能力版が不正です。');
+          keys.push('abilityVersion');
+        }
         if(active.has(p.profile)||!exactRunnerFields(s,keys)||!['ready','running','paused'].includes(s.mode)||s.reason!==null||s.score!==p.score||!Number.isInteger(s.lives)||s.lives<1||s.lives>lives||!bounded(s.distance,1000000)||!bounded(s.elapsed,86400)||!bounded(s.invincibleRemaining,1)||!validIndexList(s.collectedStarIds,1000)||s.score!==s.collectedStarIds.length*10||!Number.isInteger(s.airJumpsRemaining)||s.airJumpsRemaining<0||s.airJumpsRemaining>(p.characterId==='secret_yuniko'?1:0)||!['feetY','velocityY','jumpOriginY','animationTime','landingUntil','hitFeedbackRemaining'].every(k=>Number.isFinite(s[k])&&Math.abs(s[k])<=1000000)||![null,'jump','fall'].includes(s.airAction)||!(s.supportId===null||s.supportId==='ground'||Number.isInteger(s.supportId))||!Number.isInteger(s.nextSpawn)||s.nextSpawn<0||s.nextSpawn>1000||!Array.isArray(s.objects)||s.objects.length>1000||s.objects.some(o=>!o||!Number.isInteger(o.id)||o.id<0||o.id>=s.nextSpawn||!Number.isFinite(o.x)||!Number.isFinite(o.spawnDistance)||!Number.isFinite(o.at)||Object.keys(o).some(k=>!['at','type','height','width','thickness','id','x','spawnDistance'].includes(k))||['height','width','thickness'].some(k=>Object.hasOwn(o,k)&&!Number.isFinite(o[k]))||!['star','platform','wall','obstacle'].includes(o.type))||!(s.hitPoint===null||exactRunnerFields(s.hitPoint,['x','y','distance'])&&Object.values(s.hitPoint).every(Number.isFinite))||new TextEncoder().encode(JSON.stringify(s)).length>65536)throw new Error('ランナーの途中状態が不正です。');
       } else {
       if(active.has(p.profile)||!exactRunnerFields(s,['version','distance','elapsedSeconds','livesRemaining','collectedStarIds','player','shieldSeconds','airJumpsUsed'])||s.version!==1||!bounded(s.distance,1000000)||!bounded(s.elapsedSeconds,86400)||!Number.isInteger(s.livesRemaining)||s.livesRemaining<1||s.livesRemaining>lives||!validIndexList(s.collectedStarIds,1000)||s.collectedStarIds.length>1000||!exactRunnerFields(s.player,['x','y','vx','vy'])||!Object.values(s.player).every(n=>Number.isFinite(n)&&Math.abs(n)<=1000000)||!bounded(s.shieldSeconds,1)||!Number.isInteger(s.airJumpsUsed)||s.airJumpsUsed<0||s.airJumpsUsed>(p.characterId==='secret_yuniko'?1:0)||new TextEncoder().encode(JSON.stringify(s)).length>65536)throw new Error('ランナーの途中状態が不正です。');
@@ -3424,7 +3428,7 @@ function summarizeRunnerPlays(records, who) {
 // C3-B 内部API。無料試遊のURL/選択UIからは呼ばない。
 let runnerModelPromise;
 function loadRunnerModel() {
-  return runnerModelPromise ||= import('./runner/game.js?v=0.3.0');
+  return runnerModelPromise ||= import('./runner/game.js?v=1.0.2');
 }
 function runnerTransaction(names, action, {mode='readwrite', keys={}}={}) {
   return new Promise((resolve,reject)=>{
@@ -3486,6 +3490,7 @@ async function saveRunnerState(who,id,expectedUpdatedAt,snapshot) {
     const candidate={...old,score:saved.score,snapshot:saved,updatedAt:at};
     const previous=old.snapshot;
     if(previous?.version!==2||saved.distance<previous.distance||saved.elapsed<previous.elapsed||saved.score<old.score||saved.lives>previous.lives||!previous.collectedStarIds.every(id=>saved.collectedStarIds?.includes(id)))throw new Error('保存済みの進行状態を巻き戻すことはできません。');
+    if(saved.abilityVersion!==previous.abilityVersion)throw new Error('購入済みプレイの能力版は変更できません。');
     const state=model.restoreRunner(candidate);
     if(state.mode==='finished') {
       delete candidate.snapshot;candidate.status='finished';
@@ -3871,7 +3876,7 @@ async function startFormalRunner(ctx,d,m) {
   const frame=current.frame;
   frame.title='わくわくランナー';frame.className='runner-formal-frame';
   frame.onload=()=>{if(formalRunner===current){frame.contentWindow.mountFormalRunner(current.bridge);choices();}};
-  frame.src='./runner/?embedded=1&v=0.3.0';
+  frame.src='./runner/?embedded=1&v=1.0.2';
   $('runner-frame-host').replaceChildren(frame);choices();
 }
 $('open-runner').addEventListener('click',()=>navigate('runner').catch(err));

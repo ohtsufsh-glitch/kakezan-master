@@ -35,8 +35,8 @@ class RunnerCrumblingPhysicsTest(unittest.TestCase):
             FOLDER.mkdir(parents=True,exist_ok=True);(FOLDER/name).write_text(json.dumps(data,indent=2)+'\n')
     def test_published_v1_v6_exact_and_v7_geometry(self):
         p=self.model()
-        self.assertEqual(p.evaluate('()=>runnerModel.STAGES.flatMap(s=>Array.from({length:6},(_,i)=>runnerModel.getStage(s.stageId,i+1)).filter(Boolean))'),BASE['stages'])
-        rows=p.evaluate("""()=>runnerModel.STAGES.slice(-2).map(s=>({id:s.stageId,v:s.stageVersion,d:s.goalDistance,stars:s.course.filter(o=>o.type==='star').length,crumbling:s.crumbling}))""")
+        self.assertEqual(p.evaluate('()=>runnerModel.STAGES.filter(s=>s.difficulty<=6).flatMap(s=>Array.from({length:6},(_,i)=>runnerModel.getStage(s.stageId,i+1)).filter(Boolean))'),BASE['stages'])
+        rows=p.evaluate("""()=>runnerModel.STAGES.filter(s=>['S05','S06'].includes(s.stageId)).map(s=>({id:s.stageId,v:s.stageVersion,d:s.goalDistance,stars:s.course.filter(o=>o.type==='star').length,crumbling:s.crumbling}))""")
         for r,n,d in zip(rows,[4,7],[7200,8000]):
             self.assertEqual((r['v'],r['d'],r['stars'],len(r['crumbling'])),(7,d,10,n));self.assertTrue(all(x['id']>=0 for x in r['crumbling']))
     def test_clear_30_60_120_and_sequential_three_crumblers(self):

@@ -257,10 +257,9 @@ class RunnerCanvasTest(unittest.TestCase):
                 script = script.replace('function startJump(state) {',
                     'function startJump(state) { runnerJumpProbe.calls++; runnerJumpProbe.state=state;', 1)
             if course is not None:
-                signature='function createRunnerState(course = COURSE, characterId = course?.characterId ?? "shiba") {'
+                signature = 'function createRunnerState(course = COURSE,'
                 self.assertIn(signature,script)
-                script=script.replace(signature,
-                    'function createRunnerState(course = '+json.dumps(course)+', characterId = course?.characterId ?? "shiba") {',1)
+                script = script.replace(signature, f'function createRunnerState(course = {json.dumps(course)},', 1)
             page.route('**/runner/game.js*', lambda route: route.fulfill(
                 status=200, content_type='text/javascript', body=script))
         if broken_image:
@@ -1630,7 +1629,7 @@ class RunnerCanvasTest(unittest.TestCase):
                 before=self.snapshot(page)
                 self.assertEqual(len(before['rocks']),1)
                 rock=before['rocks'][0]
-                self.assertTrue(rock['src'].endswith('/runner/assets/spike-rock.webp?v=0.2.0'))
+                self.assertTrue(rock['src'].endswith('/runner/assets/spike-rock.webp?v=1.0.2'))
                 self.assertEqual((rock['naturalWidth'],rock['naturalHeight']),(640,466))
                 self.assertEqual((rock['width'],rock['height']),(80,58.25))
                 self.assertAlmostEqual(rock['width']/rock['height'],640/466,delta=.000001)
