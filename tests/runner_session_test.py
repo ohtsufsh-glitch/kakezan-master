@@ -75,11 +75,11 @@ class RunnerSessionTest(unittest.TestCase):
           await plushInstall(funded);await seed('clear');
           check(await rejected(()=>buy({stageId:'S08'})),'S08はまだ未解放');
           const [paid,duplicate]=await Promise.all([select(),select()]);
-          check(paid.id===duplicate.id&&paid.stageVersion===1&&paid.snapshot.version===2,'30コイン・二重購入');
+          check(paid.id===duplicate.id&&paid.stageVersion===2&&paid.snapshot.version===2,'30コイン・二重購入');
           check(await rejected(()=>openRunnerSession('test',paid.id)),'別プロフィールでは再開不可');
           const testPlay=await buy({profile:'test',stageId:'S08',characterId:'goldfish'});
           let session=await openRunnerSession('student',paid.id,{lifecycle:false});
-          const fresh=m.createPreviewRunnerState('S07',1,'shiba');
+          const fresh=m.createPreviewRunnerState('S07',2,'shiba');
           check(same(session.view.state,{...fresh,mode:'paused'}),'正式と試遊の初期状態');
           await session.resume();
           const jumps=new Set(frames);
@@ -119,7 +119,7 @@ class RunnerSessionTest(unittest.TestCase):
           });
           await topUp();
           const retry=await select();
-          check(retry.id!==paid.id&&retry.score===0&&retry.snapshot.distance===0
+          check(retry.id!==paid.id&&retry.stageVersion===2&&retry.score===0&&retry.snapshot.distance===0
             &&(await readAll('coinSpends')).filter(s=>s.profile==='student').every(s=>s.amount===30)
             &&(await readAll('coinSpends')).length===4,'新規再挑戦の支払い');
           const retrySession=await openRunnerSession('student',retry.id,{lifecycle:false});
@@ -128,8 +128,8 @@ class RunnerSessionTest(unittest.TestCase):
           await topUp();
           const s08=await buy({stageId:'S08',characterId:'salamander'});
           const s08Session=await openRunnerSession('student',s08.id,{lifecycle:false});
-          const s08Preview=m.createPreviewRunnerState('S08',1,'salamander');
-          check(same(s08Session.view.state,{...s08Preview,mode:'paused'}),'S08の正式購入とB1');
+          const s08Preview=m.createPreviewRunnerState('S08',2,'salamander');
+          check(same(s08Session.view.state,{...s08Preview,mode:'paused'}),'S08の正式購入と版2の試遊');
           check((await readAll('coinSpends')).find(s=>s.id===s08.id)?.amount===30,'S08の購入料金');
         }""", frames)
         self.page.reload()
@@ -137,10 +137,54 @@ class RunnerSessionTest(unittest.TestCase):
         self.assertEqual(self.page.evaluate("""async()=>{
           const data=await runnerLobbyData('student');
           const spends=(await readAll('coinSpends')).filter(s=>s.profile==='student'&&s.game==='runner');
-          return [data.summary.unlockedStageIds.includes('S08'), data.active.stageId,
+          return [data.summary.unlockedStageIds.includes('S08'), data.active.stageId, data.active.stageVersion,
             data.summary.bestByStage.S07.score, spends.length];
-        }"""), [True, 'S08', 100, 4])
+        }"""), [True, 'S08', 2, 100, 4])
 
+
+    def test_s07_s08_resume_course_and_sloth_ability_versions_independently(self):
+        self.page.evaluate("""async()=>{
+          const check=(ok,label)=>{if(!ok)throw Error(label);};
+          for(const stageId of ['S07','S08']) for(const legacySloth of [true,false]){
+            const data=plushFixture();
+            for(const [stageVersion,profile] of [[1,'student'],[2,'test']]){
+              const state=m.createRunnerState(m.getStage(stageId,stageVersion),'sloth',{legacySloth});
+              state.mode='running';
+              check(m.startJump(state),'保存前のジャンプ開始');
+              m.updateRunner(state,0.05);
+              const id=stageId+'-'+stageVersion, at='2020-01-01T00:00:00.000Z';
+              data.runnerPlays.push({id,profile,game:'runner',schemaVersion:1,stageId,stageVersion,
+                characterId:'sloth',startedAt:at,updatedAt:at,status:'active',score:state.score,
+                snapshot:m.snapshotRunner(state)});
+              data.coinSpends.push({id,profile,game:'runner',amount:profile==='student'?30:0,at});
+            }
+            const backup={backupFormat:BACKUP_FORMAT,backupVersion:BACKUP_VERSION,data};
+            await plushInstall(validateBackup(JSON.parse(JSON.stringify(backup))));
+            for(const play of data.runnerPlays){
+              const {id,profile,stageVersion,snapshot}=play;
+              check((await runnerLobbyData(profile)).active.id===id,'プロフィール別の再開候補');
+              const session=await openRunnerSession(profile,id,{lifecycle:false});
+              const state=session.view.state;
+              check(state.stageVersion===stageVersion&&state.speed===(legacySloth?170:34)
+                &&state.jump.duration===(legacySloth?1.10:5.50),'購入時のコース版と保存時の能力版');
+              check(JSON.stringify(m.snapshotRunner(state))===JSON.stringify({...snapshot,mode:'paused'}),
+                '空中位置と能力版の復元');
+              const rock=m.getStage(stageId,stageVersion).fallingRocks[0];
+              const expectedDuration=stageVersion===1?rock.fallDuration/(state.speed/m.SCROLL_SPEED):rock.fallDuration;
+              check(state.fallingRocks[0].fallDuration===expectedDuration,'購入時の岩の落下時間');
+              check((await buy({profile,stageId,characterId:'sloth'})).id===id,'新規購入で既存のプレイを継続');
+              await session.resume();
+              await session.advance(0.05);
+              await session.close();
+              const saved=session.view.savedPlay;
+              check(saved.stageVersion===stageVersion&&saved.snapshot.distance>snapshot.distance
+                &&Object.hasOwn(saved.snapshot,'abilityVersion')===!legacySloth
+                &&saved.snapshot.abilityVersion===snapshot.abilityVersion,'再保存のコース版と能力版');
+            }
+            check(JSON.stringify(await readAll('coinSpends'))===JSON.stringify(data.coinSpends),
+              '両プロフィールとも再開時の追加課金なし');
+          }
+        }""")
 
     def test_legacy_sloth_resumes_all_three_checkpoints(self):
         # 正式購入・保存で v1.0.1 が生成した合成snapshotを使う。
