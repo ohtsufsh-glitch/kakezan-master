@@ -206,8 +206,9 @@ h1 { margin: 0; font-size: clamp(1.2rem, 3vw, 1.65rem); line-height: 1.3; }
 .runner-app-formal .runner-result p { margin-top:4px; line-height:1.4; }
 .runner-app-formal .runner-result p:empty { display:none; }
 .runner-app-formal .runner-result-progress { display:none; }
-.runner-app-formal .runner-footer { flex-direction:column; gap:12px; text-align:center; }
-.runner-app-formal .runner-controls { width:100%; }
+.runner-app-formal .runner-footer { flex-direction:column; gap:6px; text-align:center; }
+.runner-app-formal .runner-controls { width:100%; gap:20px; }
+.runner-app-formal .runner-start { min-width:0; overflow-wrap:anywhere; line-height:1.4; }
 .runner-app-formal .runner-status {
   position:static; width:100%; margin:0; padding:4px;
   font-size:.75rem; line-height:1.4;
@@ -248,13 +249,12 @@ h1 { margin: 0; font-size: clamp(1.2rem, 3vw, 1.65rem); line-height: 1.3; }
   .runner-app-preview .runner-preview { grid-row:4; }
 }
 
-/* iPad相当の可用幅: HUD → Canvas → 中央ジャンプ → 開始系。
-   iPhone横の二列・縦の12px間隔は既存ルールに任せる。 */
-@media (min-width:700px) and (min-height:501px) and (max-height:900px) {
+/* ゲーム内の可用幅・高さで、開始系を左、ジャンプを右に配置する。 */
+@media (min-width:700px) and (min-height:501px) {
   .runner-app-formal {
     grid-template-columns:minmax(0, 1fr);
     grid-template-rows:auto auto auto auto;
-    gap:8px;
+    gap:3px 8px;
   }
   .runner-app-formal .runner-header { grid-column:1; grid-row:1; }
   .runner-app-formal .runner-hud {
@@ -270,9 +270,12 @@ h1 { margin: 0; font-size: clamp(1.2rem, 3vw, 1.65rem); line-height: 1.3; }
   .runner-app-formal .runner-footer {
     grid-column:1; grid-row:4; gap:8px;
   }
-  .runner-app-formal .runner-controls { width:min(100%, 440px); gap:16px; }
-  .runner-app-formal .runner-jump { min-height:64px; }
-  .runner-app-formal .runner-start { min-height:48px; }
+  .runner-app-formal .runner-controls {
+    display:grid; grid-template-columns:minmax(0, 280px) minmax(0, 360px);
+    justify-content:space-between; align-items:start; gap:48px; width:100%;
+  }
+  .runner-app-formal .runner-jump { min-height:120px; }
+  .runner-app-formal .runner-start { min-height:80px; }
   /* 通知3行と無料再開の文言を通常文字で確保。拡大文字は自然に伸ばす。 */
   .runner-app-formal .runner-status { min-height:calc(3.5em + 8px); }
   .runner-app-formal .runner-status[hidden] { display:block; visibility:hidden; }
@@ -295,7 +298,3 @@ h1 { margin: 0; font-size: clamp(1.2rem, 3vw, 1.65rem); line-height: 1.3; }
 .runner-app-formal .runner-header { flex-wrap:wrap; }
 .runner-app-formal .runner-header > div:first-child { flex:1 1 5rem; min-width:0; }
 .runner-header-actions { flex:0 0 auto; max-width:100%; }
-@media (min-width:700px) and (min-height:501px) and (max-height:900px) {
-  /* 44pxのヘッダー操作を追加した分だけ行間を詰め、Canvasの大きさを保つ。 */
-  .runner-app-formal { row-gap:3px; }
-}

@@ -18,7 +18,7 @@ class RunnerHitFeedbackTest(unittest.TestCase):
     assert_hearts = preview.RunnerPreviewTest.assert_hearts
     assert_isolated = RunnerCharacterUITest.assert_isolated
 
-    def test_portrait_stack_scroll_and_landscape_unchanged(self):
+    def test_demo_and_preview_stacked_buttons_remain_tappable(self):
         for suffix in ('', '?stagePreview=1'):
             for width, height in ((320,568),(390,844),(844,390),(768,1024)):
                 for enlarged in (False, True) if width <= 390 else (False,):
@@ -31,17 +31,14 @@ class RunnerHitFeedbackTest(unittest.TestCase):
                         toggle=page.locator('#runner-toggle')
                         a,b=jump.bounding_box(),toggle.bounding_box()
                         self.assertLessEqual(page.evaluate('document.documentElement.scrollWidth'),width)
+                        self.assertLessEqual(b['y']+b['height'], a['y'])
+                        self.assertAlmostEqual(a['x'],b['x'],delta=1)
                         if width <= 390:
-                            self.assertLessEqual(a['y']+a['height'], b['y'])
-                            self.assertAlmostEqual(a['x'],b['x'],delta=1)
                             self.assertGreaterEqual(a['width'],width-33)
                             self.assertAlmostEqual(a['width'],b['width'],delta=1)
                             self.assertGreaterEqual(page.locator('#runner-stage').bounding_box()['height'],159)
                             viewport=page.locator('#runner-viewport').bounding_box()
-                            self.assertLessEqual(viewport['y']+viewport['height'],a['y'])
-                        elif width==844 and suffix:
-                            self.assertAlmostEqual(a['y'],b['y'],delta=1)
-                            self.assertLess(a['x'],b['x'])
+                            self.assertLessEqual(viewport['y']+viewport['height'],b['y'])
                         for button in (toggle,jump):
                             button.scroll_into_view_if_needed()
                             box=button.bounding_box()
