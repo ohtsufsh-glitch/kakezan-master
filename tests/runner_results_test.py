@@ -114,7 +114,7 @@ class RunnerResultsTest(unittest.TestCase):
         self.assertLessEqual(metrics['scroll'],metrics['height']+1)
         self.assertLessEqual(frame.locator('body').evaluate('()=>document.documentElement.scrollWidth'),metrics['width'])
         if metrics['width']<480 and metrics['height']>500:
-            gap=frame.locator('#runner-jump').evaluate("e=>e.getBoundingClientRect().top-document.querySelector('#runner-canvas').getBoundingClientRect().bottom")
+            gap=frame.locator('#runner-toggle').evaluate("e=>e.getBoundingClientRect().top-document.querySelector('#runner-canvas').getBoundingClientRect().bottom")
             self.assertAlmostEqual(gap,12,delta=1)
             self.assertEqual(frame.locator('#runner-result').bounding_box(),frame.locator('#runner-canvas').bounding_box())
         panel=frame.locator('#runner-result').evaluate('(e)=>[e.clientHeight,e.scrollHeight]')

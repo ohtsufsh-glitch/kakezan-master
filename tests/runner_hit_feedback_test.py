@@ -32,16 +32,16 @@ class RunnerHitFeedbackTest(unittest.TestCase):
                         a,b=jump.bounding_box(),toggle.bounding_box()
                         self.assertLessEqual(page.evaluate('document.documentElement.scrollWidth'),width)
                         if width <= 390:
-                            self.assertLessEqual(a['y']+a['height'], b['y'])
+                            self.assertLessEqual(b['y']+b['height'], a['y'])
                             self.assertAlmostEqual(a['x'],b['x'],delta=1)
                             self.assertGreaterEqual(a['width'],width-33)
                             self.assertAlmostEqual(a['width'],b['width'],delta=1)
                             self.assertGreaterEqual(page.locator('#runner-stage').bounding_box()['height'],159)
                             viewport=page.locator('#runner-viewport').bounding_box()
-                            self.assertLessEqual(viewport['y']+viewport['height'],a['y'])
+                            self.assertLessEqual(viewport['y']+viewport['height'],b['y'])
                         elif width==844 and suffix:
                             self.assertAlmostEqual(a['y'],b['y'],delta=1)
-                            self.assertLess(a['x'],b['x'])
+                            self.assertLess(b['x'],a['x'])
                         for button in (toggle,jump):
                             button.scroll_into_view_if_needed()
                             box=button.bounding_box()

@@ -8,8 +8,11 @@ import runner_results_test as results
 from runner_density_test import INPUTS
 
 
-SIZES = [(1180,820),(1024,768),(1366,1024),(1180,700),
-         (820,1180),(390,844),(390,700),(844,390),(402,874),(375,667)]
+WIDE_LANDSCAPE = [(1180, 820), (1024, 768), (1366, 1024), (1180, 700)]
+SIZES = WIDE_LANDSCAPE + [
+    (820, 1180), (700, 900), (900, 700),
+    (390, 844), (390, 700), (844, 390), (402, 874), (375, 667),
+]
 # 描画は通常どおり行い、ゲーム時間だけbridge.advanceで進める。
 # 実時間のrAFと合成ステップによる二重進行で攻略入力がずれることを防ぐ。
 MANUAL_FRAME_TIME = """const nativeFrame=window.requestAnimationFrame.bind(window);
@@ -26,7 +29,8 @@ MEASURE = """()=>{
   const header=document.querySelector('main > header');
   return {parent:{width:innerWidth,height:innerHeight,scrollY,host:box(f.parentElement),iframe:box(f),
       headerBottom:getComputedStyle(header).position==='sticky'?box(header).bottom:0},
-    child:{contentEnd:end,app:box(app),appHeight:style.height,appMinHeight:style.minHeight,paddingBottom:style.paddingBottom,visualHeight:w.visualViewport.height,parentVisualHeight:visualViewport.height,bottomBlank:w.innerHeight-Math.max(...['#runner-canvas','#runner-jump','#runner-toggle'].map(s=>d.querySelector(s).getBoundingClientRect().bottom)),width:w.innerWidth,height:w.innerHeight,scrollHeight:d.scrollingElement.scrollHeight,
+    child:{controlOrder:[...d.querySelectorAll('.runner-controls button')].map(e=>e.id),
+      contentEnd:end,app:box(app),appHeight:style.height,appMinHeight:style.minHeight,paddingBottom:style.paddingBottom,visualHeight:w.visualViewport.height,parentVisualHeight:visualViewport.height,bottomBlank:w.innerHeight-Math.max(...['#runner-canvas','#runner-jump','#runner-toggle'].map(s=>d.querySelector(s).getBoundingClientRect().bottom)),width:w.innerWidth,height:w.innerHeight,scrollHeight:d.scrollingElement.scrollHeight,
       scrollWidth:d.scrollingElement.scrollWidth,scrollTop:d.scrollingElement.scrollTop,
       boxes:Object.fromEntries(['#runner-canvas','#runner-jump','#runner-toggle','#runner-result',
         '.runner-hud','#runner-status'].map(s=>[s,box(d.querySelector(s))]))}};
@@ -96,20 +100,24 @@ class RunnerLayoutTest(unittest.TestCase):
             self.assertGreaterEqual(c['boxes'][s]['width'], 44)
         canvas, jump = c['boxes']['#runner-canvas'], c['boxes']['#runner-jump']
         self.assertAlmostEqual(canvas['width']/canvas['height'], 16/9, delta=.01)
-        if (p['width'], p['height']) in SIZES[:4]:
-            toggle = c['boxes']['#runner-toggle']
+        if (p['width'], p['height']) in WIDE_LANDSCAPE:
             self.assertGreater(canvas['width'], 527)
-            for b in [jump, toggle]:
-                self.assertAlmostEqual(b['x']+b['width']/2, canvas['x']+canvas['width']/2, delta=1)
-                self.assertGreaterEqual(b['height'], 48)
-            self.assertGreaterEqual(jump['y'], canvas['bottom'])
-            self.assertGreaterEqual(jump['height'], 64)
-            self.assertGreaterEqual(toggle['y'], jump['bottom']+16)
+        toggle = c['boxes']['#runner-toggle']
+        self.assertEqual(c['controlOrder'], ['runner-toggle', 'runner-jump'])
+        if c['width'] >= 700 and c['height'] >= 501:
+            self.assertAlmostEqual(toggle['y'], jump['y'], delta=1)
+            self.assertGreaterEqual(jump['x'] - toggle['right'], 48 - 1)
+            self.assertGreaterEqual(toggle['y'], canvas['bottom'])
+            self.assertAlmostEqual(toggle['height'], 80, delta=1)
+            self.assertAlmostEqual(jump['height'], 120, delta=1)
+        else:
+            self.assertAlmostEqual(toggle['x'], jump['x'], delta=1)
+            self.assertAlmostEqual(jump['y'] - toggle['bottom'], 20, delta=1)
         if p['width'] in [375,390,402]:
             # #117: 状態通知・下paddingを収め、親の余剰高を戻さない。
             self.assertLessEqual(c['height'], 520)
             self.assertLessEqual(c['contentEnd'] + float(c['paddingBottom'].removesuffix('px')), c['height'] + 1)
-            self.assertAlmostEqual(jump['y']-canvas['bottom'], 12, delta=1)
+            self.assertAlmostEqual(toggle['y']-canvas['bottom'], 12, delta=1)
         if result:
             panel = c['boxes']['#runner-result']
             self.assertLessEqual(panel['scrollHeight'], panel['clientHeight'] + 1)
@@ -225,7 +233,7 @@ class RunnerLayoutTest(unittest.TestCase):
                 frame.locator('#runner-toggle').filter(has_text='一時停止').wait_for()
                 self.measure('free resume', initial)
                 self.assertEqual(self.page.evaluate("async()=>(await readAll('coinSpends')).map(s=>s.amount)"), [30,30,30])
-                print(f'{width}x{height}: 10 states, iframe/document={initial["child"]["height"]}, scrollTop=0', flush=True)
+                print(f'{width}x{height}: iframe/document={initial["child"]["height"]}, scrollTop=0', flush=True)
 
     def test_parent_scroll_and_resize_do_not_rewind(self):
         self.page.set_viewport_size(dict(width=1180,height=700))
@@ -259,18 +267,18 @@ class RunnerLayoutTest(unittest.TestCase):
         self.assertAlmostEqual(self.page.evaluate('scrollY'), before, delta=1)
         self.assertTrue(self.page.evaluate('originalFrame===formalRunner.frame'))
 
-    def test_split_view_switches_with_available_width(self):
-        for width,height in [(700,900),(900,700),(1024,768)]:
-            with self.subTest(width=width,height=height):
-                self.page.evaluate('async()=>{await navigateHome();await install();}')
-                self.page.set_viewport_size(dict(width=width,height=height))
-                self.enter()
-                self.page.frame_locator('iframe').locator('#runner-toggle').filter(has_text='ゲーム開始').wait_for()
-                m = self.measure('split ready')
-                c = m['child']['boxes']['#runner-canvas']
-                j = m['child']['boxes']['#runner-jump']
-                self.assertAlmostEqual(c['x']+c['width']/2, j['x']+j['width']/2, delta=1)
-                self.assertGreaterEqual(j['y'], c['bottom'])
+    def test_control_layout_at_iframe_breakpoints(self):
+        self.page.set_viewport_size(dict(width=1180, height=1024))
+        self.enter()
+        frame = self.page.locator('iframe')
+        for width, height in [(699, 700), (700, 500), (700, 501), (700, 901)]:
+            with self.subTest(width=width, height=height):
+                frame.evaluate("""(f, [w, h]) => {
+                  f.style.width = w + 'px';
+                  f.style.height = h + 'px';
+                }""", [width, height])
+                m = self.measure('breakpoint')
+                self.assertEqual((m['child']['width'], m['child']['height']), (width, height))
 
     def test_demo_preview_help_removed(self):
         for suffix in ['runner/', 'runner/?stagePreview=1']:

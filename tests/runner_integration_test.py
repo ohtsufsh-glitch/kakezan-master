@@ -248,7 +248,7 @@ class RunnerIntegrationTest(unittest.TestCase):
         frame=self.page.frame_locator('iframe')
         frame.locator('#runner-toggle').filter(has_text='ゲーム開始').wait_for()
         # 同じ購入済みiframeを回転させ、再生成・再課金なしで配置を切り替える。
-        for width,height in [(390,844),(844,390),(820,1180)]:
+        for width,height in [(390,844),(844,390),(700,900),(820,1180),(1180,820)]:
             with self.subTest(width=width,height=height):
                 self.page.set_viewport_size(dict(width=width,height=height))
                 self.page.wait_for_function("""()=> {
@@ -290,8 +290,12 @@ class RunnerIntegrationTest(unittest.TestCase):
                     self.assertFalse(metrics['landscape'])
                     self.assertEqual(len(metrics['columns'].split()),1)
                     self.assertLessEqual(canvas['y']+canvas['height'],jump['y'])
-                if width==390:
-                    self.assertLessEqual(jump['y']+jump['height'],toggle['y'])
+                if metrics['width'] >= 700 and metrics['height'] >= 501:
+                    self.assertAlmostEqual(toggle['y'], jump['y'], delta=1)
+                    self.assertGreaterEqual(jump['x'] - toggle['x'] - toggle['width'], 47)
+                else:
+                    self.assertAlmostEqual(toggle['x'], jump['x'], delta=1)
+                    self.assertAlmostEqual(jump['y'] - toggle['y'] - toggle['height'], 20, delta=1)
                 for b in [jump,toggle]:
                     self.assertGreaterEqual(b['x'],0);self.assertGreaterEqual(b['y'],0)
                     self.assertLessEqual(b['x']+b['width'],width+1)
@@ -414,7 +418,7 @@ class RunnerIntegrationTest(unittest.TestCase):
         self.context.close()
         self.context=self.browser.new_context(has_touch=True,viewport=dict(width=390,height=844))
         self.page=self.context.new_page();self.page.goto(self.url);self.page.wait_for_function('appReady')
-        for width,height in [(390,844),(844,390),(820,1180)]:
+        for width,height in [(390,844),(844,390),(700,900),(820,1180),(1180,820)]:
             with self.subTest(width=width,height=height):
                 self.page.set_viewport_size(dict(width=width,height=height))
                 self.page.evaluate("navigateHome('test')")

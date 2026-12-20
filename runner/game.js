@@ -1,6 +1,6 @@
-import { describeCharacter, selectionItems, renderSelectionCards } from "./selection.js?v=1.0.3";
-import { STAGES, getStage } from "./stages.js?v=1.0.3";
-import { CHARACTERS, getCharacter } from "./characters.js?v=1.0.3";
+import { describeCharacter, selectionItems, renderSelectionCards } from "./selection.js?v=1.0.4";
+import { STAGES, getStage } from "./stages.js?v=1.0.4";
+import { CHARACTERS, getCharacter } from "./characters.js?v=1.0.4";
 
 // 無料試遊は正式セッションから独立し、課金・保存処理に接続しない。
 const STAGE_PREVIEW_ENABLED = true;
@@ -66,7 +66,7 @@ function loadCharacterImages(cache, id, redraw) {
 }
 const OBSTACLE_WIDTH = 80;
 // 元画像の下端2pxは透明。実体の底面Y=464を地面に合わせる。
-const OBSTACLE_IMAGE = Object.freeze({ src: "./assets/spike-rock.webp?v=1.0.3", width: OBSTACLE_WIDTH,
+const OBSTACLE_IMAGE = Object.freeze({ src: "./assets/spike-rock.webp?v=1.0.4", width: OBSTACLE_WIDTH,
   height: OBSTACLE_WIDTH * 466 / 640, feetRatio: 464 / 466 });
 const PLATFORM = Object.freeze({ width: 190, thickness: 32, height: 80, footHalfWidth: 20 });
 const BIRD_RADIUS = 28; // 輪郭を含む円。描画と当たり判定で共有。
