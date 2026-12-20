@@ -196,7 +196,7 @@ class RunnerPreviewTest(unittest.TestCase):
             self.select_stage(page, stage_id)
             state = self.state(page)
             self.assertEqual((state['stageVersion'], state['goalDistance'], state['mode']),
-                             (1, distance, 'ready'))
+                             (2, distance, 'ready'))
             self.assertTrue(state['lifts'] and state['fallingRocks'])
         self.assert_isolated(page, errors, requests)
 
