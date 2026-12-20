@@ -304,7 +304,7 @@ class RunnerLayoutTest(unittest.TestCase):
     def test_enlarged_text_and_tiny_viewport_do_not_clip_results(self):
         for width,height in [(1180,700),(820,1180),(844,390),(390,300),(390,844),(390,700),(402,874),(375,667)]:
             with self.subTest(width=width,height=height):
-                self.page.evaluate('async()=>{await navigateHome();await install();}')
+                self.page.evaluate('async()=>{await navigateHome();await install(60);}')
                 self.page.set_viewport_size(dict(width=width,height=height))
                 self.enter()
                 frame = self.page.frame_locator('iframe')
@@ -337,3 +337,7 @@ class RunnerLayoutTest(unittest.TestCase):
                     frame.locator('#runner-toggle').filter(has_text='一時停止').wait_for()
                     frame.locator('#runner-jump').click()
                     self.assertIsNone(self.page.evaluate('formalRunner.session.view.state.supportId'))
+                    frame.locator('#runner-toggle').click()
+                    frame.locator('#runner-toggle').filter(has_text='再開').wait_for()
+                    frame.locator('#runner-toggle').click()
+                    frame.locator('#runner-toggle').filter(has_text='一時停止').wait_for()
