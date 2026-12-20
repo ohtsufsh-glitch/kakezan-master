@@ -1,6 +1,6 @@
-import { describeCharacter, selectionItems, renderSelectionCards } from "./selection.js?v=1.0.4";
-import { STAGES, getStage } from "./stages.js?v=1.0.4";
-import { CHARACTERS, getCharacter } from "./characters.js?v=1.0.4";
+import { describeCharacter, selectionItems, renderSelectionCards } from "./selection.js?v=1.0.5";
+import { STAGES, getStage } from "./stages.js?v=1.0.5";
+import { CHARACTERS, getCharacter } from "./characters.js?v=1.0.5";
 
 // 無料試遊は正式セッションから独立し、課金・保存処理に接続しない。
 const STAGE_PREVIEW_ENABLED = true;
@@ -66,7 +66,7 @@ function loadCharacterImages(cache, id, redraw) {
 }
 const OBSTACLE_WIDTH = 80;
 // 元画像の下端2pxは透明。実体の底面Y=464を地面に合わせる。
-const OBSTACLE_IMAGE = Object.freeze({ src: "./assets/spike-rock.webp?v=1.0.4", width: OBSTACLE_WIDTH,
+const OBSTACLE_IMAGE = Object.freeze({ src: "./assets/spike-rock.webp?v=1.0.5", width: OBSTACLE_WIDTH,
   height: OBSTACLE_WIDTH * 466 / 640, feetRatio: 464 / 466 });
 const PLATFORM = Object.freeze({ width: 190, thickness: 32, height: 80, footHalfWidth: 20 });
 const BIRD_RADIUS = 28; // 輪郭を含む円。描画と当たり判定で共有。
@@ -1171,6 +1171,7 @@ function collisionMessage(type) {
 }
 
 function initializeRunner(session = null) {
+  const app = document.querySelector(".runner-app");
   const canvas = document.getElementById("runner-canvas");
   const stage = document.getElementById("runner-stage");
   const viewport = document.getElementById("runner-viewport");
@@ -1192,7 +1193,7 @@ function initializeRunner(session = null) {
   const characterIcon = document.getElementById("runner-character-image");
   const isStagePreview = !session && STAGE_PREVIEW_ENABLED &&
     new URLSearchParams(window.location.search).get("stagePreview") === "1";
-  if(session){document.querySelector('.runner-app').classList.add('runner-app-formal');status.setAttribute('aria-live','polite');document.querySelector('.runner-footer').append(status);}
+  if(session){app.classList.add('runner-app-formal');status.setAttribute('aria-live','polite');document.querySelector('.runner-footer').append(status);}
   let context;
   try {
     context = canvas.getContext("2d", { alpha: false });
@@ -1250,7 +1251,7 @@ function initializeRunner(session = null) {
     }
     characterSelect.value = state.characterId;
     preview.hidden = false;
-    document.querySelector(".runner-app").classList.add("runner-app-preview");
+    app.classList.add("runner-app-preview");
   }
   const characterImages = Object.create(null);
   const obstacleImage = new Image();
@@ -1375,6 +1376,7 @@ function initializeRunner(session = null) {
         previousTimestamp = null;
         return;
       }
+      if (session) app.style.setProperty("--runner-canvas-width", stage.style.width);
       sizeDirty = false;
     }
     if (state.mode === "running") {

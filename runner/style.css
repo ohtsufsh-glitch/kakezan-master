@@ -271,11 +271,11 @@ h1 { margin: 0; font-size: clamp(1.2rem, 3vw, 1.65rem); line-height: 1.3; }
     grid-column:1; grid-row:4; gap:8px;
   }
   .runner-app-formal .runner-controls {
-    display:grid; grid-template-columns:minmax(0, 280px) minmax(0, 360px);
-    justify-content:space-between; align-items:start; gap:48px; width:100%;
+    display:grid; grid-template-columns:minmax(44px, 280px) minmax(44px, 360px);
+    justify-content:space-between; align-items:stretch; gap:48px;
+    width:min(100%, var(--runner-canvas-width, 100%));
   }
-  .runner-app-formal .runner-jump { min-height:120px; }
-  .runner-app-formal .runner-start { min-height:80px; }
+  .runner-app-formal .runner-jump, .runner-app-formal .runner-start { min-height:120px; }
   /* 通知3行と無料再開の文言を通常文字で確保。拡大文字は自然に伸ばす。 */
   .runner-app-formal .runner-status { min-height:calc(3.5em + 8px); }
   .runner-app-formal .runner-status[hidden] { display:block; visibility:hidden; }
