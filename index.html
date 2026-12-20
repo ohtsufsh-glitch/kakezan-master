@@ -704,6 +704,18 @@
         height:calc(56.25vw + 17.5rem + env(safe-area-inset-top) + env(safe-area-inset-bottom));
       }
     }
+    /* タブレット縦はCanvasの16:9とHUD・操作・保存通知の高さを確保する。 */
+    @media (min-width:744px) and (orientation:portrait) {
+      #runner { container:runner-screen / inline-size; }
+      #runner-frame-host {
+        --runner-interface-height:20rem;
+        height:min(85dvh, calc(min(540px, (100cqw - 32px) * .5625) + var(--runner-interface-height)
+          + env(safe-area-inset-top) + env(safe-area-inset-bottom)));
+      }
+      @container runner-screen (min-width:700px) {
+        #runner-frame-host { --runner-interface-height:18rem; }
+      }
+    }
     /* iPad横: 幅いっぱいの16:9と操作・通知の必要高まで。状態では高さを変えない。 */
     @media (min-width:900px) and (min-height:600px) and (orientation:landscape) {
       #runner-frame-host { height:min(85vh, 726px); height:min(85dvh, 726px); }
@@ -720,8 +732,8 @@
     .runner-retire-actions button { flex:1 1 10rem; min-height:48px; overflow-wrap:anywhere; }
     #runner-retire-confirm { color:#8b2438; border:2px solid #a94b5a; background:#fff; }
   </style>
-  <link rel="stylesheet" href="./runner/balance.css?v=1.0.4">
-  <link rel="stylesheet" href="./runner/selection.css?v=1.0.4">
+  <link rel="stylesheet" href="./runner/balance.css?v=1.0.5">
+  <link rel="stylesheet" href="./runner/selection.css?v=1.0.5">
 </head>
 <body>
 <!-- 立体的な金貨イラスト：ホーム・正解時に共用 -->
@@ -1232,7 +1244,7 @@
 <script>
 "use strict";
 // かけざんマスター：画面に表示するアプリ版はこの定数で管理。
-const APP_VERSION = "v1.0.4";
+const APP_VERSION = "v1.0.5";
 // v0.1.0の履歴・コイン・バックアップの参照用。出題対象にはしない。
 const LEGACY_ERAS = [
   ["E01", "旧石器・縄文・弥生"],
@@ -3428,7 +3440,7 @@ function summarizeRunnerPlays(records, who) {
 // C3-B 内部API。無料試遊のURL/選択UIからは呼ばない。
 let runnerModelPromise;
 function loadRunnerModel() {
-  return runnerModelPromise ||= import('./runner/game.js?v=1.0.4');
+  return runnerModelPromise ||= import('./runner/game.js?v=1.0.5');
 }
 function runnerTransaction(names, action, {mode='readwrite', keys={}}={}) {
   return new Promise((resolve,reject)=>{
@@ -3876,7 +3888,7 @@ async function startFormalRunner(ctx,d,m) {
   const frame=current.frame;
   frame.title='わくわくランナー';frame.className='runner-formal-frame';
   frame.onload=()=>{if(formalRunner===current){frame.contentWindow.mountFormalRunner(current.bridge);choices();}};
-  frame.src='./runner/?embedded=1&v=1.0.4';
+  frame.src='./runner/?embedded=1&v=1.0.5';
   $('runner-frame-host').replaceChildren(frame);choices();
 }
 $('open-runner').addEventListener('click',()=>navigate('runner').catch(err));

@@ -10,7 +10,7 @@ from runner_density_test import INPUTS
 
 WIDE_LANDSCAPE = [(1180, 820), (1024, 768), (1366, 1024), (1180, 700)]
 SIZES = WIDE_LANDSCAPE + [
-    (820, 1180), (700, 900), (900, 700),
+    (744, 1133), (768, 1024), (820, 1180), (1024, 1366), (700, 900), (900, 700),
     (390, 844), (390, 700), (844, 390), (402, 874), (375, 667),
 ]
 # 描画は通常どおり行い、ゲーム時間だけbridge.advanceで進める。
@@ -28,12 +28,13 @@ MEASURE = """()=>{
   const end=Math.max(...[...app.children].filter(e=>w.getComputedStyle(e).display!=='none'&&w.getComputedStyle(e).position!=='absolute').map(e=>e.getBoundingClientRect().bottom));
   const header=document.querySelector('main > header');
   return {parent:{width:innerWidth,height:innerHeight,scrollY,host:box(f.parentElement),iframe:box(f),
+      stageHeading:box(document.querySelector('#formal-stage-heading')),
       headerBottom:getComputedStyle(header).position==='sticky'?box(header).bottom:0},
     child:{controlOrder:[...d.querySelectorAll('.runner-controls button')].map(e=>e.id),
       contentEnd:end,app:box(app),appHeight:style.height,appMinHeight:style.minHeight,paddingBottom:style.paddingBottom,visualHeight:w.visualViewport.height,parentVisualHeight:visualViewport.height,bottomBlank:w.innerHeight-Math.max(...['#runner-canvas','#runner-jump','#runner-toggle'].map(s=>d.querySelector(s).getBoundingClientRect().bottom)),width:w.innerWidth,height:w.innerHeight,scrollHeight:d.scrollingElement.scrollHeight,
       scrollWidth:d.scrollingElement.scrollWidth,scrollTop:d.scrollingElement.scrollTop,
       boxes:Object.fromEntries(['#runner-canvas','#runner-jump','#runner-toggle','#runner-result',
-        '.runner-hud','#runner-status'].map(s=>[s,box(d.querySelector(s))]))}};
+        '.runner-controls','.runner-hud','#runner-status'].map(s=>[s,box(d.querySelector(s))]))}};
 }"""
 
 
@@ -105,14 +106,24 @@ class RunnerLayoutTest(unittest.TestCase):
         toggle = c['boxes']['#runner-toggle']
         self.assertEqual(c['controlOrder'], ['runner-toggle', 'runner-jump'])
         if c['width'] >= 700 and c['height'] >= 501:
+            controls = c['boxes']['.runner-controls']
+            self.assertAlmostEqual(controls['width'], canvas['width'], delta=1)
+            self.assertAlmostEqual(toggle['x'], canvas['x'], delta=1)
+            self.assertAlmostEqual(jump['right'], canvas['right'], delta=1)
             self.assertAlmostEqual(toggle['y'], jump['y'], delta=1)
+            self.assertAlmostEqual(toggle['bottom'], jump['bottom'], delta=1)
             self.assertGreaterEqual(jump['x'] - toggle['right'], 48 - 1)
             self.assertGreaterEqual(toggle['y'], canvas['bottom'])
-            self.assertAlmostEqual(toggle['height'], 80, delta=1)
+            self.assertAlmostEqual(toggle['height'], 120, delta=1)
             self.assertAlmostEqual(jump['height'], 120, delta=1)
         else:
             self.assertAlmostEqual(toggle['x'], jump['x'], delta=1)
             self.assertAlmostEqual(jump['y'] - toggle['bottom'], 20, delta=1)
+        if (p['width'], p['height']) == (820, 1180):
+            self.assertAlmostEqual(canvas['width'], 714, delta=1)
+            heading_gap = p['stageHeading']['y'] - p['iframe']['y'] - jump['bottom']
+            self.assertGreaterEqual(heading_gap, 0)
+            self.assertLessEqual(heading_gap, 120)
         if p['width'] in [375,390,402]:
             # #117: 状態通知・下paddingを収め、親の余剰高を戻さない。
             self.assertLessEqual(c['height'], 520)
@@ -291,7 +302,7 @@ class RunnerLayoutTest(unittest.TestCase):
             page.close()
 
     def test_enlarged_text_and_tiny_viewport_do_not_clip_results(self):
-        for width,height in [(1180,700),(844,390),(390,300),(390,844),(390,700),(402,874),(375,667)]:
+        for width,height in [(1180,700),(820,1180),(844,390),(390,300),(390,844),(390,700),(402,874),(375,667)]:
             with self.subTest(width=width,height=height):
                 self.page.evaluate('async()=>{await navigateHome();await install();}')
                 self.page.set_viewport_size(dict(width=width,height=height))
@@ -320,3 +331,9 @@ class RunnerLayoutTest(unittest.TestCase):
                       return b.top>=-1&&b.bottom<=innerHeight+1;
                     }"""))
                 self.assertTrue(frame.locator('#runner-toggle').is_enabled())
+                if (width, height) == (820, 1180):
+                    self.page.once('dialog', lambda d: d.accept())
+                    frame.locator('#runner-toggle').click()
+                    frame.locator('#runner-toggle').filter(has_text='一時停止').wait_for()
+                    frame.locator('#runner-jump').click()
+                    self.assertIsNone(self.page.evaluate('formalRunner.session.view.state.supportId'))
